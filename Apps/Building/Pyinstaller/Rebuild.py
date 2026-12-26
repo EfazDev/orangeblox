@@ -86,6 +86,32 @@ def macos_combine_zips(ar, other):
         os.rename(tmp_zp, zp)
     shutil.rmtree(st, ignore_errors=True)
     return []
+def windows_combine_zips(arch):
+    zp = os.path.join(cur_path, "Apps", "OrangeBloxWindows.zip")
+    arch_dir = os.path.join(win_tmp_dir, "OrangeBloxWindows", arch)
+    tmp_zp = zp + ".tmp.zip"
+    if os.path.exists(tmp_zp): os.remove(tmp_zp)
+    os.makedirs(os.path.dirname(zp), exist_ok=True)
+    prefix = f"{arch}/"
+    with zipfile.ZipFile(tmp_zp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        if os.path.exists(zp):
+            try:
+                with zipfile.ZipFile(zp, "r") as zin:
+                    for info in zin.infolist():
+                        norm = info.filename.replace("\\", "/")
+                        if norm.startswith(prefix) or norm == arch: continue
+                        if info.is_dir(): continue
+                        zout.writestr(norm, zin.read(info.filename))
+            except Exception: pass
+        if os.path.isdir(arch_dir):
+            for root, _, files in os.walk(arch_dir):
+                for fname in files:
+                    fpath = os.path.join(root, fname)
+                    rel = os.path.relpath(fpath, arch_dir).replace("\\", "/")
+                    zout.write(fpath, f"{prefix}{rel}")
+    if os.path.exists(tmp_zp):
+        os.replace(tmp_zp, zp)
+    return []
 def windows_rebuild():
     s = []
     if shutil.which("signtool") and os.environ.get("OBX_SKIP_SIGN") != "1":
@@ -94,12 +120,12 @@ def windows_rebuild():
             [PRINT, "Signing Pyinstaller Package.."],
             [RUN, REGULAR, [signtool, "sign", "/a", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256", os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")]],
         ]
-    powershell = shutil.which("powershell")
     return [
         [FUNCTION, generate_script_hash],
         [PRINT, "Building Pyinstaller Package.."],
         [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_Windows.spec", "--clean", "--distpath", win_tmp_dir, "--noconfirm"]],
         [MAKE_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows")],
+        [RM_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"])],
         [MAKE_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"])],
         [MOVE, os.path.join(win_tmp_dir, "OrangeBlox.exe"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")],
         [MOVE, os.path.join(win_tmp_dir, "_internal"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "_internal")],
@@ -107,13 +133,14 @@ def windows_rebuild():
         [MOVE, os.path.join(win_tmp_dir, "OrangeBlox", "_internal"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "_internal")],
     ] + s + [
         [PRINT, "Compressing Package.."],
-        [RUN, REGULAR, [powershell, "Compress-Archive", "-Path", os.path.join(win_tmp_dir, "OrangeBloxWindows", "*"), "-Update", "-DestinationPath", os.path.join(cur_path, "Apps", "OrangeBloxWindows.zip")]],
+        [FUNCTION, lambda: windows_combine_zips(variables["arch"])],
         [PRINT, "Cleaning up.."],
         [RM_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows")],
         [RM_DIR, os.path.join(cur_path, "__pycache__")],
         [RM_DIR, os.path.join(win_tmp_dir, "OrangeBlox")],
+        [RM_DIR, win_tmp_dir],
         [RM_DIR, os.path.join(cur_path, "build")],
-        [RM_DIR, os.path.join(cur_path, "Apps", "Scripts", "Nuitka", "__pycache__")]
+        [RM_DIR, os.path.join(cur_path, "Apps", "Building", "Pyinstaller", "__pycache__")]
     ]
 
 macos = {

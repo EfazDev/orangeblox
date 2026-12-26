@@ -1338,7 +1338,18 @@ class pip:
             import subprocess
             import json
             if len(packages) == 1:
-                code = f"import importlib.util, sys; sys.exit(0 if importlib.util.find_spec({packages[0]!r}) else 1)"
+                pkg = packages[0]
+                code = (
+                    f"import sys; p={pkg!r}; "
+                    "ok=False\n"
+                    "try:\n"
+                    " import importlib.metadata; importlib.metadata.version(p); ok=True\n"
+                    "except Exception:\n"
+                    " try:\n"
+                    "  import importlib.util; ok=importlib.util.find_spec(p) is not None\n"
+                    " except Exception: ok=False\n"
+                    "sys.exit(0 if ok else 1)"
+                )
                 return subprocess.run([self.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
             sub = subprocess.run(
                 [self.executable, "-c", "import importlib.metadata, json; print(json.dumps([d.metadata['Name'].lower() for d in importlib.metadata.distributions() if d.metadata['Name']]))"],
@@ -1573,14 +1584,30 @@ class pip:
         else: target_path = path
         path_lower = target_path.lower()
         name = os.path.basename(target_path).lower()
-        match = self._get_regex("extract_name", r'python(?:w)?(?:-?|\s*)(\d+)(?:\.(\d+))?(?:\.(\d+))?').search(name)
-        if match:
-            version_tuple = tuple(int(g) if g is not None else 0 for g in match.groups())
-        else:
-            version_part = os.path.basename(os.path.dirname(target_path))
-            match2 = self._get_regex("extract_dir", r'(\d+)(?:\.(\d+))?(?:\.(\d+))?').match(version_part)
-            if match2: version_tuple = tuple(int(g) if g is not None else 0 for g in match2.groups())
-            else: version_tuple = (0, 0, 0)
+        parent_dir = os.path.dirname(target_path)
+        parent = os.path.basename(parent_dir).lower()
+        grandparent = os.path.basename(os.path.dirname(parent_dir)).lower()
+        version_tuple = (0, 0, 0)
+        dotted_re = self._get_regex("extract_dotted", r'(\d+)\.(\d+)(?:\.(\d+))?')
+        compact_re = self._get_regex("extract_compact", r'pythonw?(\d)(\d+)(?!\d)')
+        single_re = self._get_regex("extract_single", r'pythonw?(\d+)(?!\d)')
+        found_ver = False
+        for part in (name, parent, grandparent):
+            m = dotted_re.search(part)
+            if m:
+                version_tuple = tuple(int(g) if g is not None else 0 for g in m.groups())
+                found_ver = True
+                break
+        if not found_ver:
+            for part in (name, parent, grandparent):
+                m = compact_re.search(part)
+                if m:
+                    version_tuple = (int(m.group(1)), int(m.group(2)), 0)
+                    found_ver = True
+                    break
+        if not found_ver:
+            m = single_re.search(name)
+            if m: version_tuple = (int(m.group(1)), 0, 0)
         arch_penalty = 0
         host_arch = self._get_host_arch()
         if main_os == "Darwin":
@@ -1588,14 +1615,14 @@ class pip:
             elif host_arch in ("x86_64", "amd64") and "arm" in name: arch_penalty = -1
         elif main_os == "Windows":
             is_32bit_path = "-32" in path_lower or "wow64" in path_lower or "(x86)" in path_lower or "\\x86\\" in path_lower
-            is_arm_path = "arm64" in path_lower
+            is_arm_path = "arm64" in path_lower or "aarch64" in path_lower
             if host_arch == "arm64":
                 if is_32bit_path: arch_penalty = -2
                 elif not is_arm_path: arch_penalty = -1
             else:
                 if is_32bit_path: arch_penalty = -1
                 elif is_arm_path: arch_penalty = -5
-        return (*version_tuple, arch_penalty)
+        return (*version_tuple, arch_penalty, path_lower)
     def pythonSupported(self, major: int=3, minor: int=13, patch: int=2):
         cur_version = self.getCurrentPythonVersion()
         if not cur_version: return False
@@ -1966,10 +1993,13 @@ class pip:
             elif main_os == "Windows":
                 path_table = [
                     os.path.expandvars(r'%LOCALAPPDATA%\Programs\Python\Python*\python.exe'),
+                    os.path.expandvars(r'%LOCALAPPDATA%\Python\*\python.exe'),
                     os.path.expandvars(r'%PROGRAMFILES%\Python*\python.exe'),
                     os.path.expandvars(r'%PROGRAMFILES(x86)%\Python*\python.exe'),
                     os.path.join(os.environ.get("RUNNER_TOOL_CACHE", r"C:\hostedtoolcache\windows"), "Python", "*", "*", "python.exe")
                 ]
+                try: raw_paths.update(self.findPythonViaRegistry())
+                except Exception: pass
             if self.uv_exe:
                 if cls._uv_python_dir_cache is _UNSET:
                     try: cls._uv_python_dir_cache = subprocess.check_output([self.uv_exe, "python", "dir"], universal_newlines=True).strip()
@@ -1984,12 +2014,16 @@ class pip:
                         path_table.append(os.path.join(uv_python_dir, "*", "install", "bin", "python*"))
             for pattern in path_table: raw_paths.update(glob.glob(pattern))
             valid_paths = []
+            seen_real = set()
             for p in raw_paths:
                 if os.path.isfile(p):
                     basename = os.path.basename(p).lower()
                     if main_os == "Windows" and ".exe" in basename: basename = basename.replace(".exe", "")
                     if basename.startswith("pythonw") or basename.endswith(("config", "m", "t", "remotezip2")): continue
                     if "WindowsApps" in p: continue
+                    real_key = os.path.normcase(os.path.realpath(p)) if main_os == "Windows" else os.path.realpath(p)
+                    if real_key in seen_real: continue
+                    seen_real.add(real_key)
                     valid_paths.append(p)
             if latest == True: valid_paths.sort(reverse=True, key=self.extractPythonVersion)
             arch_by_real = {}

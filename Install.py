@@ -1,17 +1,12 @@
 # 
 # OrangeBlox Installer 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0n
+# v2.6.0o
 # 
 
 # Modules
 import os
 import sys
-if sys.platform == "win32":
-    _obx_script_dir = os.path.normcase(os.path.abspath(os.path.dirname(__file__)))
-    _obx_raw_dir = os.path.dirname(os.path.abspath(__file__))
-    sys.path = [p for p in sys.path if os.path.normcase(os.path.abspath(p or os.getcwd())) != _obx_script_dir]
-    sys.path.append(_obx_raw_dir)
 import json
 import stat
 import time
@@ -28,16 +23,8 @@ import traceback
 import subprocess
 import re
 PyKits.BuiltinEditor()
-try:
-    import RobloxManager as rbx
-    os.environ.pop("OBX_RBX_IMPORT_RETRY", None)
-except Exception:
-    if os.environ.get("OBX_RBX_IMPORT_RETRY") == "1":
-        print(traceback.format_exc())
-        input("> ")
-        sys.exit(1)
-    os.environ["OBX_RBX_IMPORT_RETRY"] = "1"
-    PyKits.pip().restartScript("Install.py", sys.argv)
+try: import RobloxManager as rbx
+except Exception: PyKits.pip().restartScript("Install.py", sys.argv)
 
 main_os = platform.system()
 pip_class = PyKits.pip()
@@ -46,7 +33,7 @@ requests = PyKits.request()
 file_selector = PyKits.FileSelector()
 plist_class = PyKits.plist()
 rbxm = rbx.Handler()
-current_version = {"version": "2.6.0n"}
+current_version = {"version": "2.6.0o"}
 cur_path = os.path.dirname(os.path.abspath(__file__))
 installer_tmp_dir = os.path.join(tempfile.gettempdir(), "OrangeBloxInstallerStorage")
 MOD_CATEGORIES = (
@@ -679,7 +666,7 @@ def getPythonExecutables(python_instance: PyKits.pip, arch=None) -> dict:
         pyi_local = os.path.join(py_dir, "Scripts", "pyinstaller.exe")
         if os.path.exists(pyi_roaming): exec_array[3] = [os.path.realpath(pyi_roaming)]
         elif os.path.exists(pyi_local): exec_array[3] = [os.path.realpath(pyi_local)]
-        elif python_instance.installed(["PyInstaller"], boolonly=True): exec_array[3] = [py_exe, "-m", "PyInstaller"]
+        elif python_instance.installed(["pyinstaller"], boolonly=True): exec_array[3] = [py_exe, "-m", "PyInstaller"]
         else: exec_array[3] = None
         has_nuitka = python_instance.installed(["nuitka"], boolonly=True) or any(
             os.path.exists(os.path.join(base, "Scripts", name))
@@ -1201,13 +1188,18 @@ def install():
         def run_windows_rebuild(rebuild_mod, tool_pkg: str, label: str):
             def _build_arch(arch=None):
                 build_pip = PyKits.pip(arch=arch)
-                if build_pip.pythonInstalled() and build_pip.installed([tool_pkg]):
-                    target_arch = build_pip.getArchitecture()
-                    printMainMessage(f"Running {label} Rebuild for {target_arch}..")
-                    pa = getPythonExecutables(build_pip)
-                    code, _ = runChartCode(rebuild_mod, rebuild_mod.windows[target_arch], environment_variables={"IDs": pa})
-                    if code == 0: printSuccessMessage(f"{label} Rebuild Success!")
-                    else: printErrorMessage(f"{label} Rebuild failed! Status code: {code}")
+                if not build_pip.pythonInstalled():
+                    printYellowMessage(f"Skipping {label} Rebuild for {arch}: Python ({arch}) not found.")
+                    return
+                target_arch = build_pip.getArchitecture()
+                if not build_pip.installed([tool_pkg]):
+                    printYellowMessage(f"Skipping {label} Rebuild for {target_arch}: {tool_pkg} is not installed.")
+                    return
+                printMainMessage(f"Running {label} Rebuild for {target_arch}..")
+                pa = getPythonExecutables(build_pip)
+                code, _ = runChartCode(rebuild_mod, rebuild_mod.windows[target_arch], environment_variables={"IDs": pa})
+                if code == 0: printSuccessMessage(f"{label} Rebuild Success!")
+                else: printErrorMessage(f"{label} Rebuild failed! Status code: {code}")
             cur_arch = pip_class.getArchitecture()
             _build_arch(cur_arch)
             if full_rebuild_mode:
@@ -1215,12 +1207,9 @@ def install():
                     _build_arch("x64")
                     _build_arch("x86")
                 elif cur_arch == "x64": _build_arch("x86")
-        if rebuild_from_source == 1 or (main_config.get("EFlagRebuildPyinstallerAppFromSourceDuringUpdates") is True and update_mode):
+        if rebuild_from_source in (1, 2) or (update_mode and (main_config.get("EFlagRebuildPyinstallerAppFromSourceDuringUpdates") is True or main_config.get("EFlagRebuildNuitkaAppFromSourceDuringUpdates") is True)):
             import Apps.Building.Pyinstaller.Rebuild as pyinstallerRebuild
             run_windows_rebuild(pyinstallerRebuild, "pyinstaller", "Pyinstaller")
-        elif rebuild_from_source == 2 or (main_config.get("EFlagRebuildNuitkaAppFromSourceDuringUpdates") is True and update_mode):
-            import Apps.Building.Nuitka.Rebuild as nuitkaRebuild
-            run_windows_rebuild(nuitkaRebuild, "nuitka", "Nuitka")
         if rebuild_only_mode: return
 
         # Unzip Installation ZIP
@@ -1685,8 +1674,12 @@ if "--disable-installation-sync" in argv_set or "-ds" in argv_set: use_installat
 if "--enable-unneeded-messages" in argv_set or "-eu" in argv_set: remove_unneeded_messages = False
 if "--disable-url-schemes" in argv_set or "-du" in argv_set: disabled_url_scheme_installation = True
 if "--disable-shortcuts" in argv_set or "-ds" in argv_set: disabled_shortcuts_installation = True
+nuitka_win_redirected = False
 if "--rebuild-pyinstaller" in argv_set or "-rp" in argv_set: rebuild_from_source = 1
 if "--rebuild-nuitka" in argv_set or "-rn" in argv_set: rebuild_from_source = 2
+if main_os == "Windows" and rebuild_from_source == 2:
+    rebuild_from_source = 1
+    nuitka_win_redirected = True
 if "--rebuild-only" in argv_set or "-ro" in argv_set: rebuild_only_mode = True
 if "--full-rebuild" in argv_set or "-fb" in argv_set: full_rebuild_mode = True
 if "--uninstall-mode" in argv_set or "-un" in argv_set: uninstall_mode = True
@@ -1699,6 +1692,8 @@ if "--download-media" in argv_set or "-dm" in argv_set: download_mode = True
 
 # Requirement Checks
 startMessage()
+if nuitka_win_redirected:
+    printYellowMessage("Nuitka rebuilds are disabled on Windows; using Pyinstaller instead.")
 if pip_class.getIfRunningWindowsAdmin() and not rebuild_only_mode:
     printSystemMessage("--- Admin Permissions Not Required ---")
     printErrorMessage("Please run OrangeBlox under user permissions instead of running administrator!")
@@ -1728,7 +1723,7 @@ try:
         req_check_pkgs = (
             rebuild_target + ["pyobjc-core", "pyobjc-framework-Quartz", "pyobjc-framework-Cocoa", "truststore"]
             if main_os == "Darwin"
-            else ["plyer", "truststore"]
+            else rebuild_target + ["plyer", "truststore"]
         )
         cur_arch = pip_class.getArchitecture()
         target_archs = []
@@ -1957,26 +1952,33 @@ else:
         input("> ")
         printMainMessage("Would you like to allow syncing configurations and mods from this folder to the app? (Only 1 installation folder can be used) (y/n)")
         if not isYes(input("> ")): use_installation_syncing = False
-        printMainMessage("Would you like to rebuild the main app based on source code?")
-        printMainMessage("[1] = Pyinstaller")
-        printMainMessage("[2] = Nuitka [CAN TAKE A WHILE]")
-        printMainMessage("[n] = No")
-        rb_choice = input("> ").strip().lower()
-        if rb_choice == "1":
+        if main_os == "Windows":
+            printMainMessage("Would you like to rebuild the main app based on source code using Pyinstaller? (y/n)")
             printYellowMessage("Pyinstaller is required to be installed for this to work.")
-            if not pip_class.installed(["pyinstaller"], boolonly=True): pip_class.install(["pyinstaller"])
-            rebuild_from_source = 1
-            if main_os == "Darwin":
-                printMainMessage("Would you like to rebuild the Bootstrap Loader, Play Roblox app and Run Studio app based on source code? (y/n)")
-                printYellowMessage("Clang++ is required to be installed on your Mac in order to use.")
-                if isYes(input("> ")): rebuild_from_source_clang = True
-        elif rb_choice == "2":
-            printYellowMessage("Nuitka and a C compiler are required to be installed for this to work.")
-            rebuild_from_source = 2
-            if main_os == "Darwin":
-                printMainMessage("Would you like to rebuild the Bootstrap Loader, Play Roblox app and Run Studio app based on source code? (y/n)")
-                printYellowMessage("Clang++ is required to be installed on your Mac in order to use.")
-                if isYes(input("> ")): rebuild_from_source_clang = True
+            if isYes(input("> ")):
+                if not pip_class.installed(["pyinstaller"], boolonly=True): pip_class.install(["pyinstaller"])
+                rebuild_from_source = 1
+        else:
+            printMainMessage("Would you like to rebuild the main app based on source code?")
+            printMainMessage("[1] = Pyinstaller")
+            printMainMessage("[2] = Nuitka [CAN TAKE A WHILE]")
+            printMainMessage("[n] = No")
+            rb_choice = input("> ").strip().lower()
+            if rb_choice == "1":
+                printYellowMessage("Pyinstaller is required to be installed for this to work.")
+                if not pip_class.installed(["pyinstaller"], boolonly=True): pip_class.install(["pyinstaller"])
+                rebuild_from_source = 1
+                if main_os == "Darwin":
+                    printMainMessage("Would you like to rebuild the Bootstrap Loader, Play Roblox app and Run Studio app based on source code? (y/n)")
+                    printYellowMessage("Clang++ is required to be installed on your Mac in order to use.")
+                    if isYes(input("> ")): rebuild_from_source_clang = True
+            elif rb_choice == "2":
+                printYellowMessage("Nuitka and a C compiler are required to be installed for this to work.")
+                rebuild_from_source = 2
+                if main_os == "Darwin":
+                    printMainMessage("Would you like to rebuild the Bootstrap Loader, Play Roblox app and Run Studio app based on source code? (y/n)")
+                    printYellowMessage("Clang++ is required to be installed on your Mac in order to use.")
+                    if isYes(input("> ")): rebuild_from_source_clang = True
         if main_os == "Windows":
             printMainMessage("Would you like to set an install location for the bootstrap? (y/n)")
             if isYes(input("> ")):

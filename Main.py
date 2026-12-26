@@ -1,19 +1,11 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0n
+# v2.6.0o
 # 
 
 # Python Modules
 import sys
-import os
-
-if sys.platform == "win32":
-    _obx_script_dir = os.path.normcase(os.path.abspath(os.path.dirname(__file__)))
-    _obx_raw_dir = os.path.dirname(os.path.abspath(__file__))
-    sys.path = [p for p in sys.path if os.path.normcase(os.path.abspath(p or os.getcwd())) != _obx_script_dir]
-    sys.path.append(_obx_raw_dir)
-
 import Modules.config as cf
 from Modules.printing import *
 from Modules.utils import *

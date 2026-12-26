@@ -94,33 +94,33 @@ OrangeBlox is a Python [Console](https://www.google.com/search?q=developer+conso
 | File | SHA256 Hash |
 | --- | --- |
 | Bootstrap API (OrangeAPI.py) | `c9897052ea50afd683ef50a3c97179dcced70448b54177061114f89181406c4a` |
-| PyKits API (PyKits.py) | `fb3c0e32c39149a6495a111679e25b08d3aad04f3a7d192ba305da733bfe9609` |
+| PyKits API (PyKits.py) | `f5aedb744fb76576aa1a4e5d54ba98ef698554bbe775d8e9be7e99769172d756` |
 | Roblox Manager (RobloxManager.py) | `041e649710ae11bc6205d0df98bc2205d209df3e35b6e8259a9c57cea2666d82` |
-| Installer (Install.py) | `33e3224888c4efa2bb454b26030f46f1d3ca0fe2a56d93e9719abd45a62ea0c8` |
-| Main Bootstrap (Main.py) | `88edb2283f3cea45f163708a3590f05c3ed2fd1ce9955a2ac7452eb042ebe7eb` |
-| Mod Manager Module (Modules/modmanager.py) | `bf95e91e5e76cdcd56c68bdd7b8746eccb7566791e05eee5f54c364c6b8085fe` |
-| Startup Module (Modules/startup.py) | `e46f83460a2cc6d93fc51af30ca064e2fe127f8a0054ea3f5a544f05382d9a6b` |
-| Configuration Module (Modules/config.py) | `a7f3993796085f5f6fa3fc792c62fd0e4f8b6222cc539239ce9be128a20dab40` |
-| Mod Scripts Module (Modules/modscripts.py) | `35a69f2c671320d2a293853fa1556d4c7f2abf67cea62fe6e0e5b692034a1e06` |
-| Discord RPC Module (Modules/discord.py) | `8cca1fe53302c2580e095469c403871edebbcaf955f17326a5b2253526a0ef21` |
-| Menu Module (Modules/menu.py) | `c01e5b8b330b7e6f96d916e47e8e04e924d2ba7234ff2c50219b0f518b4125a4` |
-| Utilities Module (Modules/utils.py) | `658efd8a031bbc09369d94461d24486697e8756a4e2bb178eb07a15519d2d0ba` |
-| Settings Module (Modules/settings.py) | `f8af041c43f9b9af2575ae2929e8dfc85197080699a028e6bfe4d576263eca49` |
-| Python Package Module (Modules/pkg.py) | `94ca351705edc541323aca51471a5ca8734a181df5bbbd510a8a45c110cc9ba1` |
-| Printing/Logging Module (Modules/printing.py) | `02b7770320d545f9e1d642253166f26631e9e3fd797c0fa2590fa550c320a073` |
-| Menu Options Extras Module (Modules/options/extras.py) | `1b9177b6a393a5ec3ac4700a90ae22f072d86fab58bc0f05035cf45de1505ca0` |
-| Menu Options Launching Module (Modules/options/launching.py) | `39af7492b03bebd7e1727346feaf4d90c001a6480c6635f4e4a43986b053ada8` |
-| Menu Options Init Module (Modules/options/__init__.py) | `4e57be7b1c11d73afcaa1e2e4f0aadd931aed887a3fffb84773ec600ce735b18` |
-| Menu Options Installers Module (Modules/options/installers.py) | `67fd549b8bebc330cf8875788ba4ef90feb81106daba628ce2166b22c43f7ce1` |
-| Link Shortcuts Module (Modules/options/link_shortcuts.py) | `167fe7ac0c08a6aa40666141a56f783ecb2bd80c55504be930737e61734cc673` |
-| Menu Options Syncing Module (Modules/options/syncing.py) | `a6351746e847bf64811dd3dad9a860d19862c8cc5c9e9f6ce1b06c17ff38838b` |
-| Roblox Events Module (Modules/roblox/events.py) | `e7954b5f9c87a7774e8150af8c4caa312c98a63dc73f5347c39184eea1f5a4d5` |
-| Roblox Init Module (Modules/roblox/__init__.py) | `866531af19c843bee6fed5830815e6f7db6219f368938b193bc96ceba361c2d6` |
-| Roblox Launcher Module (Modules/roblox/launcher.py) | `a37c61afa5540e77b3c22e40a03303abd0af641f00aa37e0bc4285cd2b32978e` |
-| Roblox Mods Module (Modules/roblox/mods.py) | `c6e0341fe43bda383c717aebe15d9f5c9b568ecf1d25ae6d1c1eecaa7903f669` |
-| Roblox Integrations Module (Modules/roblox/integrations.py) | `86592bc1b2cf9ae2d2cbd278e7f9fd98cadbabd5d7f912eab8e82c42255e8183` |
-| Roblox State Module (Modules/roblox/state.py) | `4187ea22b241a9f246f0be7ee07bae8cc5f9aa66fcff0781460ef627932d7fe0` |
-| Bootstrap Loader (OrangeBlox.py) | `717ff467dce1f9ed21175f8b259505bbed293e72bbbdfe871426fb13e83fab88` |
+| Installer (Install.py) | `e9631e220a27e31ff04f22a83110e5f37801754df8a3b3993340503030b6e90b` |
+| Main Bootstrap (Main.py) | `afe905f55d1a5a7259d8913bf0487d3a2d8a0dbd14e36d910ee1b70d228f32b6` |
+| Mod Manager Module (Modules/modmanager.py) | `184dd4b5bcf16bfb95b1ebee615e32f5d13706427c38687a271a2fc75048044d` |
+| Startup Module (Modules/startup.py) | `84d16629ccff4b00c2c7af9d4203884938e24c1fd6e24de983ec193f7a8771e0` |
+| Configuration Module (Modules/config.py) | `5a60e98ce0b715e0be5e44869e20ad81b5453ad3ffb96204191519e584e2de0c` |
+| Mod Scripts Module (Modules/modscripts.py) | `fd84541b08a84e382928da0821cdb59ee141cb9392334e2b051972bf8ff784ed` |
+| Discord RPC Module (Modules/discord.py) | `de012f88cb0330297debdaf33ab671fb5214817b2045d6cf170bce728e24082d` |
+| Menu Module (Modules/menu.py) | `374989df59fa49e8bfb0cf2179365614acfd345bf52244381e6c1183fa39776c` |
+| Utilities Module (Modules/utils.py) | `5709191f8ebe8d9a210998b1f1f0918daf554b987d68492222b6e2551aa859be` |
+| Settings Module (Modules/settings.py) | `2ad78ead503e20a2e4dc51dfda8866de6d5829b7024adde49b0286ff51fdbd64` |
+| Python Package Module (Modules/pkg.py) | `434ac6addc7d2daa24958e4784ffe955acb492b3a7d9492ca5e68770e94d881f` |
+| Printing/Logging Module (Modules/printing.py) | `1e36536a68376f4907cbe4065a6fc3dd3926b9845c1c144357c2b47f02f533ef` |
+| Menu Options Extras Module (Modules/options/extras.py) | `1d71d03bea2f696e05422c1a7373c14503645d43881f209aa849ee4ca31ec1c9` |
+| Menu Options Launching Module (Modules/options/launching.py) | `77929f8bf3a86f25a5022b43e1fec2b769ef750508460cbfd3a904d157126a85` |
+| Menu Options Init Module (Modules/options/__init__.py) | `b1d45dedceaa768abd8d3d6294018cd5dffda8bdd7284e534cf850e3fd944303` |
+| Menu Options Installers Module (Modules/options/installers.py) | `a2dff2d4596a09c996658b60291bf59f4b03c0b6af1e4c06d48665f30f63a2bc` |
+| Link Shortcuts Module (Modules/options/link_shortcuts.py) | `66f7bcc010d061de4e45cc064cbdc58c9fa3c5dd1a44a8f39ca8309b710241fe` |
+| Menu Options Syncing Module (Modules/options/syncing.py) | `081902f8336a7234fc85060f2af3505ba5dd4a9df73d53c0cbb0f47a38f52ad1` |
+| Roblox Events Module (Modules/roblox/events.py) | `d6cd0a2b217c22a1a3e438b36986c3723ff5aa3ae8c627b59d96e30bff716f75` |
+| Roblox Init Module (Modules/roblox/__init__.py) | `19909e04248370c3a4a8561e9d60e236dce9899978fb673851214259ac7076c4` |
+| Roblox Launcher Module (Modules/roblox/launcher.py) | `06e3f5d1077bbd1e487d22cf839da39fcc83e53a7aa11c8556ea4ce852a329b0` |
+| Roblox Mods Module (Modules/roblox/mods.py) | `23d1e2499f5dc05fba26753b92499c98359166891c36f74714d163e456acb904` |
+| Roblox Integrations Module (Modules/roblox/integrations.py) | `7653d3ff4a61e25e1f9dc3a4d126eeea2d15101c40caeb171649553ad50c1cee` |
+| Roblox State Module (Modules/roblox/state.py) | `2ef6eecd6d59760f7edc5daaa497dbffb2aef81e909ea9a60c73a1bb84d507a3` |
+| Bootstrap Loader (OrangeBlox.py) | `ae8454b9771f4a0ef9709f87eff0b9a38c8b212fa4ede1d9eecbc4275268565f` |
 
 ## Credits
 1. Made by <a href="https://www.efaz.dev"><img src="https://img.shields.io/static/v1?label=&color=ff4b00&message=@EfazDev%20%F0%9F%8D%8A" alt="@EfazDev 🍊"></a>
@@ -131,7 +131,7 @@ OrangeBlox is a Python [Console](https://www.google.com/search?q=developer+conso
 6. Server Locations are sourced from <a href="https://freeipapi.com/"><img src="https://img.shields.io/static/v1?label=&color=D303FC&message=freeipapi.com%20%F0%9F%8C%90" alt="freeipapi.com 🌐"></a>
 7. Server Uptimes are sourced from <a href="https://www.rovalra.com/"><img src="https://img.shields.io/static/v1?label=&color=d90000&message=RoValra%20%F0%9F%8C%90" alt="RoValra 🌐"></a>
 8. The logo of OrangeBlox was made thanks of <a href="https://twitter.com/_Cabled_"><img src="https://img.shields.io/static/v1?label=&color=ffff00&message=@CabledRblx%20%F0%9F%A6%86" alt="@CabledRblx 🦆"></a>. Thanks :)
-9. macOS App was built using <a href="https://pyinstaller.org/en/stable/"><img src="https://img.shields.io/static/v1?label=&color=00AFFF&message=pyinstaller%20%F0%9F%93%A6" alt="pyinstaller 📦"></a> and <a href="https://clang.llvm.org/"><img src="https://img.shields.io/static/v1?label=&color=FFFF00&message=clang%20%F0%9F%93%A6" alt="clang 📦"></a>. You can recreate and deploy using this command: `python3 Install.py -r -rp -rc`
+9. macOS App was built using <a href="https://nuitka.net/"><img src="https://img.shields.io/static/v1?label=&color=FFFF00&message=pyinstaller%20%F0%9F%93%A6" alt="nuitka 📦"></a> and <a href="https://clang.llvm.org/"><img src="https://img.shields.io/static/v1?label=&color=FFFF00&message=clang%20%F0%9F%93%A6" alt="clang 📦"></a>. You can recreate and deploy using this command: `python3 Install.py -r -rp -rc`
 10. Windows App was built using <a href="https://pyinstaller.org/en/stable/"><img src="https://img.shields.io/static/v1?label=&color=00AFFF&message=pyinstaller%20%F0%9F%93%A6" alt="pyinstaller 📦"></a>. You can recreate and deploy using this command: `python3 Install.py -r -rp`
 > [!IMPORTANT]
 > This command can be depending on the native operating system your computer has. For example, if you're running Windows on arm64, you can rebuild full Windows OrangeBlox if you install Python in arm64, x86 and x64 while including the `--full-rebuild` argument while in normal x64, you can only rebuild x86. The argument `--rebuild-clang` is only available in macOS and requires Xcode Command Tools to be installed. Pyinstaller is more suggested for quick testing and easier rebuilds while Nuitka requires a C compiler to be installed on your computer (use Microsoft Visual Studio 2022 for compilation). For more information about Nuitka compiling, use this manual: https://nuitka.net/user-documentation/user-manual.html

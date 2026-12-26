@@ -1,7 +1,7 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0n
+# v2.6.0o
 # 
 
 import os
@@ -37,9 +37,9 @@ def continueToCredits(): # Credits
         printMainMessage(f'9. macOS App was built using {cf.terminal.wrap_ansi("Nuitka 📦", 226)} and {cf.terminal.wrap_ansi("clang 📦", 226)}. You can recreate and deploy using the following command! Use the README.md for more information.')
         printMainMessage(f"Command: \"{sys.executable}\" Install.py -r -rn -rc")
         printYellowMessage(f"Nuitka requires a C compiler in order to use. For more information, use this manual: https://nuitka.net/user-documentation/user-manual.html")
-    elif cf.main_os == "Windows": 
-        printMainMessage(f'9. Windows App was built using {cf.terminal.wrap_ansi("Nuitka 📦", 226)}. You can recreate and deploy using the following command! Use the README.md for more information.')
-        printMainMessage(f"Command: \"{sys.executable}\" Install.py -r -rn")
+    elif cf.main_os == "Windows":
+        printMainMessage(f'9. Windows App was built using {cf.terminal.wrap_ansi("Pyinstaller 📦", 39)}. You can recreate and deploy using the following command! Use the README.md for more information.')
+        printMainMessage(f"Command: \"{sys.executable}\" Install.py -r -rp")
     printDebugMessage(f"Operating System: {cf.main_os}")
 def continueToUnfriendedFriends(): # View Unfriended Friends
     printSystemMessage(f"--- Unfriended Friends ---")

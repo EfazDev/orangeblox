@@ -1,7 +1,7 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0n
+# v2.6.0o
 # 
 
 import Modules.config as cf
@@ -415,6 +415,23 @@ def bootstrapSettings():
                 cf.terminal.change_language(end_language=selected_language["code"])
                 printMainMessage(f"Successfully set language to {cf.language_names[cf.main_config.get('EFlagSelectedBootstrapLanguage', 'en')]}! All future messages are now translated in this language.")
     def set_rebuilder():
+        if cf.main_os == "Windows":
+            current_rebuilder = "Pyinstaller" if cf.main_config.get("EFlagRebuildPyinstallerAppFromSourceDuringUpdates") == True else None
+            printMainMessage(f"Would you like to enable rebuilding the {obName0()} main loader using Pyinstaller? (y/n)")
+            printMainMessage(f'Current Setting: {current_rebuilder}')
+            printYellowMessage("In order to use Pyinstaller, the module is needed to be installed.")
+            a = input("> ")
+            if isYes(a) == True:
+                cf.main_config["EFlagRebuildPyinstallerAppFromSourceDuringUpdates"] = True
+                cf.main_config["EFlagRebuildNuitkaAppFromSourceDuringUpdates"] = False
+            elif isRequestClose(a) == True:
+                printMainMessage("Closing settings..")
+                return ts("Settings was closed.")
+            elif isNo(a) == True:
+                cf.main_config["EFlagRebuildPyinstallerAppFromSourceDuringUpdates"] = False
+                cf.main_config["EFlagRebuildNuitkaAppFromSourceDuringUpdates"] = False
+                printDebugMessage("User selected: False")
+            return
         current_rebuilder = None
         if cf.main_config.get("EFlagRebuildPyinstallerAppFromSourceDuringUpdates")==True: current_rebuilder = "Pyinstaller"
         elif cf.main_config.get("EFlagRebuildNuitkaAppFromSourceDuringUpdates")==True: current_rebuilder = "Nuitka"
@@ -426,7 +443,6 @@ def bootstrapSettings():
         printYellowMessage("In order to use Pyinstaller, the module is needed to be installed.")
         printYellowMessage("In order to use Nuitka, the module and a C compiler is needed to be installed.")
         if cf.main_os == "Darwin": printYellowMessage("For macOS users, it is suggested to install Xcode Command Line Tools from the official Apple website."); printYellowMessage("https://developer.apple.com/xcode/resources/")
-        elif cf.main_os == "Windows": printYellowMessage("For Windows, it is required to use Microsoft Visual Code 2022 compilation for using Nuitka."); printYellowMessage("https://nuitka.net/user-documentation/user-manual.html")
         a = input("> ")
         if a == "1":
             cf.main_config["EFlagRebuildPyinstallerAppFromSourceDuringUpdates"] = True
