@@ -1,7 +1,7 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0l
+# v2.6.0m
 # 
 
 import Modules.config as cf
@@ -10,7 +10,7 @@ from Modules.utils import *
 def firstActions():
     getSettings()
     setLoggingHandler("Main")
-    if cf.main_os == "Darwin": cf.colors_class.set_console_title(f"{obName0()} {obName1()}")
+    if cf.main_os == "Darwin": cf.terminal.set_console_title(f"{obName0()} {obName1()}")
 def requirementCheck():
     try:
         if cf.main_config and cf.main_config.get("EFlagEnableDebugMode") == True: cf.pip_class.debug = True
@@ -19,16 +19,19 @@ def requirementCheck():
         if cf.main_os == "Darwin": 
             makedirs(cf.orangeblox_library)
             cf.versions_folder = os.path.join(cf.orangeblox_library, "Versions")
-            if not os.path.exists(os.path.join(cf.orangeblox_library, "Mods")): shutil.copytree(os.path.join(cf.cur_path, "Mods"), os.path.join(cf.orangeblox_library, "Mods"))
+            src_mods = os.path.join(cf.cur_path, "Mods")
+            dst_mods = os.path.join(cf.orangeblox_library, "Mods")
+            if not os.path.exists(dst_mods) and os.path.exists(src_mods) and os.path.abspath(src_mods) != os.path.abspath(dst_mods):
+                shutil.copytree(src_mods, dst_mods)
             makedirs(cf.versions_folder)
-            cf.mods_folder = os.path.join(cf.orangeblox_library, "Mods")
-        if cf.main_os != "Windows" and cf.main_os != "Darwin":
+            cf.mods_folder = dst_mods
+        if cf.main_os not in ("Windows", "Darwin"):
             printErrorMessage(f"{obName0()} is only supported for macOS and Windows.")
             input("> ")
             sys.exit(0)
-        if not cf.pip_class.osSupported(windows_build=17763, macos_version=(10,15,0)):
+        if not cf.pip_class.osSupported(windows_build=17763, macos_version=(11,0,0)):
             if cf.main_os == "Windows": printErrorMessage(f"{obName0()} is only supported for Windows 10.0.17763 (October 2018) or higher. Please update your operating system in order to continue!")
-            elif cf.main_os == "Darwin": printErrorMessage(f"{obName0()} is only supported for macOS 10.15 (Catalina) or higher. Please update your operating system in order to continue!")
+            elif cf.main_os == "Darwin": printErrorMessage(f"{obName0()} is only supported for macOS 11.0 (Big Sur) or higher. Please update your operating system in order to continue!")
             input("> ")
             sys.exit(0)
         if not cf.pip_class.pythonSupported(3, 11, 0):
@@ -80,7 +83,7 @@ def adjustRobloxInstallation():
             if isNo(con): sys.exit(0)
             printSystemMessage("--- Reinstalling Roblox ---")
             cf.submit_status.start()
-            res = cf.handler.reinstallRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), clearUserData=False, copyRobloxInstallerPath=(os.path.join(cf.orangeblox_library, "RobloxPlayerInstaller.app") if cf.main_os == "Darwin" else os.path.join(cf.cur_path, "RobloxPlayerInstaller.exe")), downloadInstaller=True, disableRobloxAutoOpen=True, downloadToken=createDownloadToken(studio=False))
+            res = cf.rbxm.reinstallRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), clearUserData=False, copyRobloxInstallerPath=(os.path.join(cf.orangeblox_library, "RobloxPlayerInstaller.app") if cf.main_os == "Darwin" else os.path.join(cf.cur_path, "RobloxPlayerInstaller.exe")), downloadInstaller=True, disableRobloxAutoOpen=True, downloadToken=createDownloadToken(studio=False))
             cf.submit_status.end()
             if res and res["success"] == False:
                 printErrorMessage("There is an issue while trying to install Roblox. Please try again by restarting this app!")
@@ -108,16 +111,19 @@ def adjustRobloxInstallation():
             printMainMessage(f"Please wait while we install Roblox into {obName0()}!")
             makedirs(os.path.join(cf.versions_folder))
             cf.submit_status.start()
-            res = cf.handler.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"))
+            res = cf.rbxm.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"))
             cf.submit_status.end()
             if res and res["success"] == False:
                 printErrorMessage("There is an issue while trying to install Roblox. Please try again by restarting this app!")
                 input("> ")
                 sys.exit(0)
             if cf.main_os == "Windows":
-                cf.pip_class.copyTreeWithMetadata(os.path.join(cf.cur_path, "_internal"), os.path.join(cf.versions_folder, cf.main_config.get("EFlagBootstrapRobloxInstallFolderName", rbx.windows_player_folder_name), "_internal"), dirs_exist_ok=True, ignore_if_not_exist=True)
-                shutil.copy(os.path.join(cf.cur_path, "OrangeBlox.exe"), os.path.join(cf.versions_folder, cf.main_config.get("EFlagBootstrapRobloxInstallFolderName", rbx.windows_player_folder_name), "RobloxPlayerInstaller.exe"))
-                with open(os.path.join(cf.versions_folder, cf.main_config.get("EFlagBootstrapRobloxInstallFolderName", rbx.windows_player_folder_name), "RobloxPlayerBetaPlayRobloxRestart.txt"), "w", encoding="utf-8") as f: f.write(cf.cur_path)
+                target_folder = os.path.join(cf.versions_folder, cf.main_config.get("EFlagBootstrapRobloxInstallFolderName", rbx.windows_player_folder_name))
+                cf.pip_class.copyTreeWithMetadata(os.path.join(cf.cur_path, "_internal"), os.path.join(target_folder, "_internal"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                for item in os.listdir(cf.cur_path):
+                    if item.endswith((".dll", ".pyd")): shutil.copy2(os.path.join(cf.cur_path, item), os.path.join(target_folder, item))
+                shutil.copy(os.path.join(cf.cur_path, "OrangeBlox.exe"), os.path.join(target_folder, "RobloxPlayerInstaller.exe"))
+                with open(os.path.join(target_folder, "RobloxPlayerBetaPlayRobloxRestart.txt"), "w", encoding="utf-8") as f: f.write(cf.cur_path)
             elif cf.main_os == "Darwin":
                 if os.path.exists(os.path.join(cf.macos_app_path, "../", "Play Roblox.app")):
                     cf.pip_class.copyTreeWithMetadata(os.path.join(cf.macos_app_path, "../", "Play Roblox.app"), os.path.join(rbx.macOS_dir, "Contents", "MacOS", "RobloxPlayerInstaller.app"), dirs_exist_ok=True)
@@ -224,6 +230,7 @@ def updateRMEvents():
             "printSuccessMessage": {"message": ts("Print a console in green (indicates success)"), "level": 0, "free": True},
             "printMainMessage": {"message": ts("Print a console in the standard white color"), "level": 0, "free": True},
             "printColoredMessage": {"message": ts("Print a message on the python console using an ANSI 256 bit color number."), "level": 0, "free": True},
+            "printGradientMessage": {"message": ts("Print a message on the python console using color stops (HEX values) and an angle (useful for messages with newlines)."), "level": 0, "free": True},
             "printErrorMessage": {"message": ts("Print a console in red (indicates an error)"), "level": 0, "free": True},
             "printYellowMessage": {"message": ts("Print a console in a yellow text (indicates a warning)"), "level": 0, "free": True},
             "about": {"message": ts("Get bootstrap info"), "level": 0, "free": True}
@@ -240,27 +247,34 @@ def fetchModsFromMacApp():
         if cf.main_os == "Darwin" and cf.main_config.get("EFlagLastModVersionMacOSCaching") != cf.current_version["version"]:
             printMainMessage("Syncing mods..")
             sync_folder_names = ["AvatarEditorMaps", "Cursors", "PlayerSounds", "RobloxBrand", "RobloxStudioBrand", "Mods"]
+            mods_updated = False
             for sync_folder_name in sync_folder_names:
                 targeted_sync_location = os.path.join(cf.cur_path, "Mods", sync_folder_name)
+                dest_sync_location = os.path.join(cf.mods_folder, sync_folder_name)
+                if os.path.abspath(targeted_sync_location) == os.path.abspath(dest_sync_location): continue
                 if os.path.exists(targeted_sync_location) and os.path.isdir(targeted_sync_location):
-                    for i in os.listdir(targeted_sync_location):
-                        syncing_mod_path = os.path.join(targeted_sync_location, i)
-                        if os.path.isdir(syncing_mod_path) and i in cf.updating_mods[sync_folder_name]:
-                            installed_mod_path = os.path.join(cf.mods_folder, sync_folder_name, i)
-                            if os.path.exists(installed_mod_path): 
-                                for e in os.listdir(installed_mod_path):
-                                    if e != f"Configuration_{cf.user_folder_name}" and e != "__pycache__": 
-                                        if os.path.isdir(os.path.join(installed_mod_path, e)): shutil.rmtree(os.path.join(installed_mod_path, e), ignore_errors=True)
-                                        else: os.remove(os.path.join(installed_mod_path, e))
-                            def ignore_files_func(dir, files): 
-                                config_files = [fi for fi in os.listdir(dir) if fi.startswith("Configuration_")]
-                                return set(["__pycache__"] + config_files)
-                            cf.pip_class.copyTreeWithMetadata(syncing_mod_path, installed_mod_path, dirs_exist_ok=True, ignore=ignore_files_func)
+                    with os.scandir(targeted_sync_location) as entries:
+                        for entry in entries:
+                            if entry.is_dir() and entry.name in cf.updating_mods.get(sync_folder_name, []):
+                                installed_mod_path = os.path.join(dest_sync_location, entry.name)
+                                if os.path.abspath(entry.path) == os.path.abspath(installed_mod_path): continue
+                                if os.path.exists(installed_mod_path): 
+                                    with os.scandir(installed_mod_path) as inst_entries:
+                                        for e in inst_entries:
+                                            if e.name != f"Configuration_{cf.user_folder_name}" and e.name != "__pycache__":
+                                                if e.is_dir(): shutil.rmtree(e.path, ignore_errors=True)
+                                                else: os.remove(e.path)
+                                def ignore_files_func(dir, files): 
+                                    config_files = [fi for fi in os.listdir(dir) if fi.startswith("Configuration_")]
+                                    return set(["__pycache__"] + config_files)
+                                cf.pip_class.copyTreeWithMetadata(entry.path, installed_mod_path, dirs_exist_ok=True, ignore=ignore_files_func)
+                                mods_updated = True
                     printDebugMessage(f"Successfully synced mod type: {sync_folder_name}")
                 else: printDebugMessage(f"There was an issue trying to copy files for mod type: {sync_folder_name}")
-            printSuccessMessage("Successfully synced all mods from installation folder!")
-            cf.main_config["EFlagLastModVersionMacOSCaching"] = cf.current_version["version"]
-            saveSettings()
+            if mods_updated:
+                printSuccessMessage("Successfully synced all mods from installation folder!")
+                cf.main_config["EFlagLastModVersionMacOSCaching"] = cf.current_version["version"]
+                saveSettings()
     except Exception:
         printErrorMessage("Uh oh! A Python exception that causes the script to end has occurred!")
         printErrorMessage(f"Exception: \n{trace()}")
@@ -270,7 +284,7 @@ def fetchModsFromMacApp():
 def robloxInstallationCheck():
     try:
         if cf.main_os == "Windows":
-            cf.content_folder_paths["Windows"] = cf.handler.getRobloxInstallFolder()
+            cf.content_folder_paths["Windows"] = cf.rbxm.getRobloxInstallFolder()
             if cf.content_folder_paths.get("Windows"):
                 cf.font_folder_paths["Windows"] = os.path.join(cf.content_folder_paths['Windows'], "content", "fonts")
                 if not os.path.exists(cf.font_folder_paths["Windows"]):
@@ -278,7 +292,7 @@ def robloxInstallationCheck():
                     printSystemMessage("--- Installing Roblox ---")
                     printMainMessage(f"Please wait while we install Roblox into {obName0()}!")
                     cf.submit_status.start()
-                    res = cf.handler.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False)
+                    res = cf.rbxm.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False)
                     cf.submit_status.end()
                     if res and res["success"] == False:
                         printErrorMessage("There is an issue while trying to install Roblox. Please try again by restarting this app!")
@@ -289,7 +303,7 @@ def robloxInstallationCheck():
                 printSystemMessage("--- Installing Roblox ---")
                 printMainMessage(f"Please wait while we install Roblox into {obName0()}!")
                 cf.submit_status.start()
-                res = cf.handler.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False)
+                res = cf.rbxm.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False)
                 cf.submit_status.end()
                 if res and res["success"] == False:
                     printErrorMessage("There is an issue while trying to install Roblox. Please try again by restarting this app!")
@@ -301,13 +315,13 @@ def robloxInstallationCheck():
                 printSystemMessage("--- Installing Roblox ---")
                 printMainMessage(f"Please wait while we install Roblox into {obName0()}!")
                 cf.submit_status.start()
-                res = cf.handler.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False)
+                res = cf.rbxm.installRoblox(debug=cf.main_config.get("EFlagEnableDebugMode"), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False)
                 cf.submit_status.end()
                 if res and res["success"] == False:
                     printErrorMessage("There is an issue while trying to install Roblox. Please try again by restarting this app!")
                     input("> ")
                     sys.exit(0)
-        installed_roblox_version = cf.handler.getCurrentClientVersion()
+        installed_roblox_version = cf.rbxm.getCurrentClientVersion()
         if installed_roblox_version["success"] != True:
             startMessage(first=True)
             printErrorMessage("Something went wrong trying to determine your current Roblox version.")

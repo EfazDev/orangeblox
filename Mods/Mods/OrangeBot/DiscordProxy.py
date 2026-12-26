@@ -1,7 +1,7 @@
 #
 # OrangeBot
 # OrangeBlox with Discord Bot Support
-# v1.0.5
+# v1.1.1
 # 
 
 # Load Bootstrap API
@@ -64,6 +64,7 @@ intents = discord.Intents.all()
 bot = discord.Client(intents=intents)
 tree = app_commands.CommandTree(bot)
 ms_socket = Socket(port=61243)
+connected = False
 task_list = {}
 task = None
 
@@ -81,6 +82,9 @@ def getIfUserIsTrusted(user: typing.Union[discord.User, discord.Member]):
 
 @bot.event
 async def on_ready():
+    global connected
+    connected = True
+
     # Bot Information
     printSuccessMessage(f"Logged on the bot: " + bot.user.name)
     printSuccessMessage("System is ready!")
@@ -96,11 +100,15 @@ async def on_ready():
     if not status_task.is_running(): status_task.start()
 @bot.event
 async def on_disconnect():
-    printErrorMessage("Bot disconnected!")
+    global connected
+    if connected: printErrorMessage("Bot disconnected!")
+    connected = False
     if status_task.is_running(): status_task.cancel()
 @bot.event
 async def on_resumed():
-    printSuccessMessage("Bot connection resumed!")
+    global connected
+    if not connected: printSuccessMessage("Bot connection resumed!")
+    connected = True
     if not status_task.is_running(): status_task.start()
 
 @tasks.loop(seconds=10)
@@ -214,11 +222,11 @@ async def connectedgame(interaction: discord.Interaction):
                 start_time = current_game_info.get("start_time", 1)
                 place_id = current_game_info.get("placeId")
                 universe_id = current_game_info.get("universeId")
-                thumbnail_url = current_game_info.get("thumbnail_url", "https://obx.efaz.dev/Images/AppIcon512.png")
+                thumbnail_url = current_game_info.get("thumbnail_url", "https://obxstore.efaz.dev/Images/AppIcon512.png")
                 username = connected_user_info.get("name", "Unknown")
                 display_name = connected_user_info.get("display", "Unknown")
                 user_id = connected_user_info.get("id", -1)
-                user_thumbnail_url = connected_user_info.get("thumbnail", "https://obx.efaz.dev/Images/AppIcon512.png")
+                user_thumbnail_url = connected_user_info.get("thumbnail", "https://obxstore.efaz.dev/Images/AppIcon512.png")
                 user_connected_text = ts("Unknown User")
                 if connected_user_info: user_connected_text = f'[@{username} [{user_id}]](https://www.roblox.com/users/{user_id}/profile)'
                 if place_info['creator']['name'] == "Local File" and place_info['creator']['id'] == 0: creator_name = ts(f"Opened as Local File!")
@@ -292,7 +300,7 @@ async def joingame(interaction: discord.Interaction, placeid: int, gameinstancei
             if res == True:
                 app_settings = OrangeAPI.getRobloxAppSettings()
                 logged_in_user = app_settings.get("loggedInUser")
-                if logged_in_user.get("name") and logged_in_user.get("id"): connected_user_info = {"name": logged_in_user.get("name"), "id": logged_in_user.get("id"), "display": logged_in_user.get("displayName")}
+                if logged_in_user and logged_in_user.get("name") and logged_in_user.get("id"): connected_user_info = {"name": logged_in_user.get("name"), "id": logged_in_user.get("id"), "display": logged_in_user.get("displayName")}
                 else: connected_user_info = {}
                 roblox_tilt_logo = OrangeAPI.getRobloxThumbnailURL()
                 main_embed = generateCustomEmbed(

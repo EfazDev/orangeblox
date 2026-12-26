@@ -70,25 +70,31 @@ def startVoiceChat():
                         frame = recording_stream.read()
                         received_audio.extend(frame)
                     except Exception: pass
-            if len(received_audio) > 1:
+            saved_audio = list(received_audio)
+            received_audio.clear()
+            if len(saved_audio) > 1:
                 with wave.open(streaming_file_path, "w") as f:
                     f.setparams((1, 2, 16000, 512, "NONE", "NONE"))
-                    f.writeframes(struct.pack("h" * len(received_audio), *received_audio))
+                    f.writeframes(struct.pack("h" * len(saved_audio), *saved_audio))
                 printYellowMessage(f"The voice chat had ended! File Path: {streaming_file_path}")
                 OrangeAPI.sendDiscordWebhookMessage("Voice Chat Recording Saved!", f"Your voice chat recording was saved!", 28415, [OrangeAPI.DiscordWebhookField("Voice Recording Location", streaming_file_path, True)], "https://cdn.efaz.dev/cdn/png/orange_microphone.png")
             else: printYellowMessage(f"The voice chat had ended! No audio file was made due to the recording being empty.")
         threading.Thread(target=record, daemon=True).start()
         printSuccessMessage(f"Started a new voice chat recording! Expected File Path: {streaming_file_path}")
+def onRobloxVoiceChatStart(data=None):
+    startVoiceChat()
+    printDebugMessage("The voice chat was started!")
 def onRobloxVoiceChatLeft(data):
     global recording_stream
+    global is_started
     if recording_stream:
         recording_stream.stop()
         recording_stream = None
     else: printDebugMessage("The voice chat recording was already cleared before the voice chat ended!")
+    is_started = False
 def onRobloxVoiceChatMute(data):
     global is_muted
     is_muted = True
-    startVoiceChat()
     printDebugMessage("The voice chat microphone was muted!")
 def onRobloxVoiceChatUnmute(data):
     global is_muted

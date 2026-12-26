@@ -38,24 +38,12 @@
             "image": "{main}/Logo.png",
             "type": "image"
         },
-        "icons/logo/letterform": {
-            "image": "{main}/Banner.png",
-            "type": "image"
-        },
         "icons/logo/studiologo": {
             "image": "{main}/AppIconRunStudio.png",
             "type": "image"
         },
         "icons/logo/studiologo_small": {
             "image": "{main}/AppIconRunStudio.png",
-            "type": "image"
-        },
-        "extracontent.textures.luaapp.auth.logo_white_1x.png": {
-            "image": "{main}/Banner.png",
-            "type": "image"
-        },
-        "extracontent.textures.luaapp.auth.logo_white_luobu.png": {
-            "image": "{main}/Banner.png",
             "type": "image"
         },
         "studio-svgtextures.Lua.StartPage.Dark.StudioLogo.png": {
@@ -68,14 +56,6 @@
         },
         "studio-svgtextures.Lua.StartPage.Dark.StudioLogo@3x.png": {
             "image": "{main}/AppIconRunStudio.png",
-            "type": "image"
-        },
-        "studio-studiocontent.textures.StartPage.RobloxStudioLockup.png": {
-            "image": "{main}/Banner2.png",
-            "type": "image"
-        },
-        "studio-studiocontent.textures.StartPage.RobloxStudioLockup@2x.png": {
-            "image": "{main}/Banner2.png",
             "type": "image"
         },
         "_all_optional": true,

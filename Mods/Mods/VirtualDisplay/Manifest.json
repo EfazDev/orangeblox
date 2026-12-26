@@ -1,0 +1,21 @@
+{
+    "name": "AppleBlox Virtual Display",
+    "version": "1.0.0",
+    "is_studio_mod": false,
+    "list_in_normal_mods": false,
+    "mod_script": true,
+    "mod_script_does_not_support_windows": true,
+    "mod_script_requirements": [
+        "allowAccessingPythonFiles",
+        "getIfRobloxIsOpen",
+        "grantFileEditing",
+        "runOtherScripts",
+        "onGameJoined",
+        "onGameDisconnected",
+        "unzipFile",
+        "getRequest"
+    ],
+    "python_modules": [],
+    "mod_script_supports": "2.6.0",
+    "python_version": "3.12.0"
+}

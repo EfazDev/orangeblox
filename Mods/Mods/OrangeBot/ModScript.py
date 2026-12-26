@@ -1,7 +1,7 @@
 #
 # OrangeBot
 # OrangeBlox with Discord Bot Support
-# v1.1.0
+# v1.1.1
 # 
 
 # Load Bootstrap API

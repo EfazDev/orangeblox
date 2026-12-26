@@ -1,31 +1,75 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0l
+# v2.6.0m
 # 
 
 import os
 import sys
+import time
+import PyKits
 import platform
-import builtins
 import typing
 
-import PyKits; PyKits.BuiltinEditor(builtins)
 try: import RobloxManager as rbx
 except Exception: print("Restarting for module updates.."); PyKits.pip().restartScript("Main.py", sys.argv)
 
+# Configuration Class
+class Configuration(dict):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._last_check: float = 0.0
+        self._cached_mtime: float = 0.0
+        self._syncing: bool = False
+        self._sync_func: typing.Optional[typing.Callable] = None
+    def _check_sync(self):
+        if self._syncing or self._sync_func is None: return
+        now = time.monotonic()
+        if now - self._last_check < 0.5: return
+        self._last_check = now
+        self._syncing = True
+        try: self._sync_func()
+        finally: self._syncing = False
+    def load_state(self, data: dict, mtime: float):
+        self._syncing = True
+        try:
+            super().clear()
+            super().update(data)
+            self._cached_mtime = mtime
+            self._last_check = time.monotonic()
+        finally: self._syncing = False
+    def raw_copy(self) -> dict: return dict(super().items())
+    def get(self, key, default=None):
+        self._check_sync()
+        return super().get(key, default)
+    def __getitem__(self, key):
+        self._check_sync()
+        return super().__getitem__(key)
+    def __contains__(self, key):
+        self._check_sync()
+        return super().__contains__(key)
+    def items(self):
+        self._check_sync()
+        return super().items()
+    def copy(self):
+        self._check_sync()
+        return dict(super().items())
+
+# Variables
 main_os: str = platform.system()
 pip_class: PyKits.pip = PyKits.pip()
 requests: PyKits.request = PyKits.request(throw_exceptions=False)
 plist_class: PyKits.plist = PyKits.plist()
-colors_class: PyKits.Colors = PyKits.Colors()
-submit_status: PyKits.ProgressBar = PyKits.ProgressBar()
+terminal: PyKits.Terminal = PyKits.Terminal()
+submit_status: PyKits.ProgressBar = PyKits.ProgressBar(terminal)
 file_selector: PyKits.FileSelector = PyKits.FileSelector()
 notification_socket: PyKits.Socket = PyKits.Socket(port=61239)
-handler: rbx.Handler = rbx.Handler()
+rbxm: rbx.Handler = rbx.Handler()
+rcf = None
 cur_path: str = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 content_folder_paths: typing.Dict[str, str] = {}
 font_folder_paths: typing.Dict[str, str] = {}
+mod_script_configs: typing.Dict[str, typing.Any] = {}
 current_global_setting_type: bool = False
 modified_flags_from_mod_scripts: typing.List[str] = []
 socket_authorization: str = None
@@ -36,16 +80,15 @@ installed_update: bool = False
 connect_instead: bool = False
 roblox_launched: bool = False
 run_studio: bool = False
-main_config: typing.Dict[str, typing.Union[str, int, bool, float, typing.Dict, typing.List]] = {}
+main_config: Configuration = Configuration()
 custom_cookies: typing.Dict[str, str] = {}
-stdout: PyKits.stdout = None
-current_version: typing.Dict[str, str] = {"version": "2.6.0l"}
+current_version: typing.Dict[str, str] = {"version": "2.6.0m"}
 given_args: typing.List[str] = []
 user_folder_name: str = os.path.basename(pip_class.getUserFolder())
 mods_folder: str = os.path.join(cur_path, "Mods")
 macos_app_path: str = (os.path.realpath(os.path.join(cur_path, "../", "../") + "/")) if main_os == "Darwin" else cur_path
 user_folder: str = (os.path.expanduser("~") if main_os == "Darwin" else pip_class.getLocalAppData())
-orangeblox_library: str = os.path.join(user_folder, "Library", "OrangeBlox")
+orangeblox_library: str = os.path.join(user_folder, "Library", "OrangeBlox") if main_os == "Darwin" else os.path.join(user_folder, "OrangeBlox")
 versions_folder: str = os.path.join(cur_path, "Versions")
 discord_rpc = None
 discord_rpc_info = None
@@ -82,6 +125,8 @@ flag_types: typing.Dict[str, str] = {
     "EFlagFreshCopyRoblox": "bool",
     "EFlagRobloxPlayerArguments": "str",
     "EFlagRobloxStudioArguments": "str",
+    "EFlagTargetRobloxPlayerVersion": "str",
+    "EFlagTargetRobloxStudioVersion": "str",
     "EFlagRobloxUnfriendCheckEnabled": "bool",
     "EFlagRobloxUnfriendCheckUserID": "int",
     "EFlagEnableSkipModificationMode": "bool",
@@ -230,6 +275,7 @@ special_logo_mods: typing.Dict[str, typing.List[str]] = {
     "studio": updating_mods["RobloxStudioBrand"]
 }
 main_host: str = ("https://obx.efaz.dev" if current_version["version"].split(".")[2].isdigit() else "https://obxbeta.efaz.dev")
+storage_host: str = "https://obxstore.efaz.dev"
 
 if __name__ == "__main__":
     print("This module is not a runable instance.")

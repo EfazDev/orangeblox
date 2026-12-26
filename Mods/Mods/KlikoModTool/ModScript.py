@@ -1,7 +1,7 @@
 #
 # Kliko Mod Generator
 # Originally Made by TheKliko, Reedited by EfazDev
-# v1.6.5
+# v1.7.0
 # 
 
 # Python Modules
@@ -15,7 +15,6 @@ import os
 # Load Bootstrap API
 import OrangeAPI as orange; OrangeAPI = orange.OrangeAPI()
 debugMode = OrangeAPI.getDebugMode()
-apiVersion = OrangeAPI.about()
 current_version = OrangeAPI.getVersion()
 cur_path = os.path.dirname(os.path.abspath(__file__))
 reinstall_mode = False # Enable this if you want to always recreate the mod
@@ -43,11 +42,13 @@ if latest:
         "hash": latest.get("hash")
     }
     if latest["success"] == False: passed = False
+else: passed = False
+line1 = OrangeAPI.translate(f"Kliko Mod Tool 🍎 for {OrangeAPI.getOrangeBloxName()} {OrangeAPI.getOrangeBloxEmoji()}")
+line2 = OrangeAPI.translate(f"Mod Script Maintained by EfazDev 🍊 / Inspired By TheKliko 🍎")
+line3 = OrangeAPI.translate(f"THIS MOD IS NOT MADE BY THEKLIKO NOR WARRANTED BY HIM!")
 if passed:
-    OrangeAPI.printColoredMessage(f"Kliko Mod Tool 🍎 for {OrangeAPI.getOrangeBloxName()} {OrangeAPI.getOrangeBloxEmoji()}", 197)
-    OrangeAPI.printColoredMessage("Edited for OrangeBlox by EfazDev 🍊 / Originally Made By TheKliko 🍎", 197)
-    OrangeAPI.printColoredMessage("THIS MOD IS NOT MADE BY THEKLIKO NOR WARRANTED BY HIM!", 197)
-    OrangeAPI.printColoredMessage(f"Roblox Version Used: {installed['version']} (Channel: {installed['channel']} 🍎)", 197)
+    line4 = OrangeAPI.translate(f"Roblox Version Used: {installed['version']} (Channel: {installed['channel']} 🍎)")
+    OrangeAPI.printGradientMessage(f"{line1}\n{line2}\n{line3}\n{line4}", ["#FC0048", "#ff008c"], 45)
 
     # Major Update About Mod Generation..
     cur_config = OrangeAPI.getConfiguration()
@@ -191,7 +192,7 @@ if passed:
                         if studio == True: fold_name = f'{mod_style_json["name"]} [STUDIO]'
                         if mod_style_json.get("advanced"):
                             resources_folder = os.path.join(cur_path, "resources", mod_style_json["name"])
-                            if not os.path.exists(resources_folder): os.makedirs(resources_folder,mode=511)
+                            if not os.path.exists(resources_folder): os.makedirs(resources_folder); os.chmod(resources_folder, 0o755)
                             def file_extension(s: str): return "." + s.split(".")[-1]
                             def generate_f(key: str, file_path: str):
                                 safe_key = key.replace("/", "_")
@@ -200,17 +201,17 @@ if passed:
                             for i, v in mod_style_json["advanced"].items():
                                 if isinstance(v, str) and os.path.exists(convert_relative(v)): 
                                     out_path = generate_f(i, v)
-                                    if not os.path.exists(os.path.dirname(out_path)): os.makedirs(os.path.dirname(out_path), mode=511)
+                                    if not os.path.exists(os.path.dirname(out_path)): os.makedirs(os.path.dirname(out_path)); os.chmod(os.path.dirname(out_path), 0o755)
                                     shutil.copy(convert_relative(v), out_path)
                                     mod_style_json["advanced"][i] = out_path
                                 elif isinstance(v, dict) and "image" in v and isinstance(v["image"], str):
                                     rel_path = convert_relative(v["image"])
                                     if os.path.exists(rel_path):
                                         out_path = generate_f(i, v["image"])
-                                        if not os.path.exists(os.path.dirname(out_path)): os.makedirs(os.path.dirname(out_path), mode=511)
+                                        if not os.path.exists(os.path.dirname(out_path)): os.makedirs(os.path.dirname(out_path)); os.chmod(os.path.dirname(out_path), 0o755)
                                         shutil.copy(rel_path, out_path)
                                         mod_style_json["advanced"][i]["image"] = out_path
-                        res = subprocess.Popen([sys.executable, os.path.join(cur_path, "GeneratorProxy.py"), json.dumps(installed), json.dumps(mod_style_json), str(studio)])
+                        res = subprocess.Popen([sys.executable, os.path.join(cur_path, "mod_generator", "init.py"), json.dumps(installed), json.dumps(mod_style_json), str(studio), os.path.dirname(os.path.abspath(sys.argv[0]))])
                         if res.wait() == 0: 
                             OrangeAPI.setConfiguration(f"LastUpdatedRoblox{'Studio' if studio else ''}", installed["version"])
                             cur_config[f"LastUpdatedRoblox{'Studio' if studio else ''}"] = installed["version"]
@@ -236,3 +237,6 @@ if passed:
             printDebugMessage("Mod file is not found.")
             OrangeAPI.setConfiguration("ModConfiguration", None)
             cur_config["ModConfiguration"] = None
+else: 
+    line4 = OrangeAPI.translate(f"Unable to get latest Roblox version.")
+    OrangeAPI.printGradientMessage(f"{line1}\n{line2}\n{line3}\n{line4}", ["#FC0048", "#ff008c"], 45)

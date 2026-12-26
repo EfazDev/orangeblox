@@ -18,6 +18,9 @@ OrangeBlox is a Python [Console](https://www.google.com/search?q=developer+conso
 > [!IMPORTANT]
 > This GitHub repository, [EfazDev Project Page](https://www.efaz.dev/projects/orangeblox), [obxbeta.efaz.dev](https://obxbeta.efaz.dev) and [obx.efaz.dev](https://obx.efaz.dev) is the only official way to install OrangeBlox! Please do not trust exe or installation files that claim to be OrangeBlox from other websites.
 
+> [!NOTE]
+> You may notice you may be redirected to `citrus.efaz.dev` or `citrusbeta.efaz.dev`. Don't worry, it's an official domain. This app is going to be renamed into Citrus in v3.0.0.
+
 ## Features
 1. Mods Support: Apply multiple kinds of mods that range from Cursors to full on custom colors!
 2. Mod Creation (using Kliko Mod Tool Script in Mod Scripts): Create gradient based mods visuals automatically everytime Roblox updates!
@@ -65,7 +68,7 @@ OrangeBlox is a Python [Console](https://www.google.com/search?q=developer+conso
 ## Requirements
 1. [Latest ZIP of OrangeBlox](https://github.com/EfazDev/orangeblox/releases/latest)
 2. [Windows 10.0.17763+ (October 2018)](https://www.microsoft.com/en-us/software-download/) or [macOS 10.15+ (Catalina)](https://apps.apple.com/us/app/macos-catalina/id1466841314)
-3. [Python 3.11+](https://www.python.org/downloads/) [You may install Python 3.14.7 from InstallPython.bat (Windows) or from InstallPython.command (macOS)]
+3. [Python 3.11+](https://www.python.org/downloads/) [You may install Python 3.15.3 from InstallPython.bat (Windows) or from InstallPython.command (macOS)]
 4. Python Modules: <br>
    macOS: pip install pypresence pyobjc-core pyobjc-framework-Quartz pyobjc-framework-Cocoa posix-ipc psutil truststore <br>
    Windows: pip install pypresence pywin32 plyer psutil truststore
@@ -83,31 +86,41 @@ OrangeBlox is a Python [Console](https://www.google.com/search?q=developer+conso
 > [!IMPORTANT]
 > OrangeBlox is a safe Windows/macOS program and won't harm your Roblox account. However, compilers like Nuitka and pyinstaller may have some issues where apps created contain false positives from anti-virus software. For example, Windows Defender may detect the bootstrap with Win32/Wacapew.C!ml. In order to prevent this, you may need to authorize the app through your anti-virus or build the app directly.
 
-## Python 3.15 Beta Support
+## Python 3.16 Beta Support
 > [!IMPORTANT]
-> OrangeBlox is compatible with beta versions of Python such as Python 3.15. However, Pypi packages such as pyobjc, Nuitka/pyinstaller, psutil and plyer will all need to support the Python beta in order to work with OrangeBlox. Using beta versions of Python is only recommended for developers that know what they're doing and is not recommended for public use.
+> OrangeBlox is compatible with beta versions of Python such as Python 3.16. However, Pypi packages such as pyobjc, Nuitka/pyinstaller, psutil and plyer will all need to support the Python beta in order to work with OrangeBlox. Using beta versions of Python is only recommended for developers that know what they're doing and is not recommended for public use.
 
 ## Hashes
 | File | SHA256 Hash |
 | --- | --- |
-| Bootstrap API (OrangeAPI.py) | `1cf95576edea547dfaddc0a19bb1a075cdfd24bdb24122e52e1f52c50e889581` |
-| PyKits API (PyKits.py) | `d4adb81548da97ccc6f3f9bb18245482f6f9e9b236a6fa666e7d1f0c03f3a685` |
-| Roblox Manager (RobloxManager.py) | `1c6d4afe2ee841b39a17a11eb9e7a5fb4a5268bdd03645ee0f9a28e47064bd87` |
-| Installer (Install.py) | `8eb8f16d0bdc8bc657854bf647d62058561669dd1f5478dbbc013038725cc9c0` |
-| Main Bootstrap (Main.py) | `ad47151e417e925dada502696f50cabbbf1be26de84de00113c93041baa2861b` |
-| Mod Manager Module (Modules/modmanager.py) | `c777d977006382534612162f91b182e94e85a1eb6ec1ecaa7703d9f133d2e9ff` |
-| Menu Options Module (Modules/options.py) | `03abc80205026a2bd2dbf9305f03f74eb25ff46964a720c5080b91b6c28ba780` |
-| Startup Module (Modules/startup.py) | `7b72bfeb413ee1a547584e8f91e63218a69895ea7a0d1d6c29b17c127f726b20` |
-| Configuration Module (Modules/config.py) | `05c595d07fd3a5a725dd4973502575d8ea2a83a535abf1dfc166fbd17fd02f7d` |
-| Mod Scripts Module (Modules/modscripts.py) | `7290a5882271c01293f6fd13f4a387d40ba3aee94acd8bb7f03d9d15ff6ac122` |
-| Discord RPC Module (Modules/discord.py) | `f92510986c4573c585bfe6dc5b2b43edf45cca733aee30bbca6c6e433fad4f66` |
-| Roblox Module (Modules/roblox.py) | `c364c4567f44cc3d9ef970ccfc9825209c6c7e6c609fe381d1d2b34748087ad3` |
-| Menu Module (Modules/menu.py) | `604a2f38d7e7219d5b9be7fe075286d0decb203995a1b9b901edd8f5d8f74ddb` |
-| Utilities Module (Modules/utils.py) | `1f5262440e450cb708d56d60677c904a52617e0a055619df5c57f356360bf9bb` |
-| Settings Module (Modules/settings.py) | `a7f87d7111f6bfa34a84762ef6d414b342810d4053969277b7c8598762eb9fcd` |
-| Python Package Module (Modules/pkg.py) | `8679e4dbbd83c028425f1768081a2f511dbd8c9a29b2d5650de993ced90a2500` |
-| Printing/Logging Module (Modules/printing.py) | `9813179e1b0b4702934af8a57bcf7144f17b3170d829a7f19d38098aed1c8bdf` |
-| Bootstrap Loader (OrangeBlox.py) | `1e89192772bc417a22d690ea5b0395a3510ef3fdebc87d16eea1ea9edc4020d0` |
+| Bootstrap API (OrangeAPI.py) | `c9897052ea50afd683ef50a3c97179dcced70448b54177061114f89181406c4a` |
+| PyKits API (PyKits.py) | `fb3c0e32c39149a6495a111679e25b08d3aad04f3a7d192ba305da733bfe9609` |
+| Roblox Manager (RobloxManager.py) | `041e649710ae11bc6205d0df98bc2205d209df3e35b6e8259a9c57cea2666d82` |
+| Installer (Install.py) | `a702ac2a36ebd56a1f145260ebbb698b7211476ade75e0308c51de51a2f8e83b` |
+| Main Bootstrap (Main.py) | `c07b5b3d9adfeb56c0886d47aeca5b36def48659630282a6b73d47cdb2f54e51` |
+| Mod Manager Module (Modules/modmanager.py) | `018cbb2a25bb0162e0e59ae15154cd4a9b04b2f8422f014fa3204eb43f9003b6` |
+| Startup Module (Modules/startup.py) | `38fd1fd8e43f10f9e42c243c0b8f2be0916d5321bbede30d7add8253604dd941` |
+| Configuration Module (Modules/config.py) | `7235d55187e58d66267ac161d7fb34d0c10a68b7ec1a0f5e26c94ccfd66f80e1` |
+| Mod Scripts Module (Modules/modscripts.py) | `7dda7799ec8ee1b77a9cef7eb7eb406f2a81beaf614495d74c74b2d696a61e8f` |
+| Discord RPC Module (Modules/discord.py) | `eb970dbe124f9619b9b2efe576c1073b9a580511b09dd8e07d22380f6950204b` |
+| Menu Module (Modules/menu.py) | `d466f271b8cb893f42b53fc9a5dc19e95e4535004dcf5444515011068f4dbfc0` |
+| Utilities Module (Modules/utils.py) | `f4afb4686e4e48fb31e79d8a3465a5a4db379ae5fc913799f5f69bdbcd6b281e` |
+| Settings Module (Modules/settings.py) | `dbfd94e52af3b94a0693870925e6d38865d955a7ec5b811353e97d41eadbd450` |
+| Python Package Module (Modules/pkg.py) | `cdd84d2b75e6c02f8fdda09437355c5cdcaf80bcbca8e5737afe802e0a76ad4e` |
+| Printing/Logging Module (Modules/printing.py) | `91c95816e671ee4cd290593b04c2617501392436fb83c86b7c91d5bbf426f946` |
+| Menu Options Extras Module (Modules/options/extras.py) | `58ea68b110055a4829284eaf98f9328e646962020228bf97f3a1a5e83c94e342` |
+| Menu Options Launching Module (Modules/options/launching.py) | `017bfe81dfacdac45966f00950eeb2a688080e010fea26ca3c548d3d382cbd87` |
+| Menu Options Init Module (Modules/options/__init__.py) | `d11ac1fc488c0869a5e74bbd287cf79275637bf2fa08dcfe267e05bbdc71912d` |
+| Menu Options Installers Module (Modules/options/installers.py) | `56d8a6ff85b8c950acde56286f033b27ff986ee0ffc4a50ddcf85806bfb561d7` |
+| Link Shortcuts Module (Modules/options/link_shortcuts.py) | `2099802fc973ba0e0c956a3e95cc3d15b48a18e4f8051155500dc9b97447a628` |
+| Menu Options Syncing Module (Modules/options/syncing.py) | `79b0879443d69ed7b05419e82dba9b3063ec803fb301421030cee234629f1f2f` |
+| Roblox Events Module (Modules/roblox/events.py) | `9e7d49de82bb6fcc780f7c95152c11d4dfe63ff2d0108b3d53c23738337efe05` |
+| Roblox Init Module (Modules/roblox/__init__.py) | `4cd03ca4309745905485d41358b9554f79c91f4ba408de99cbf9882176f94350` |
+| Roblox Launcher Module (Modules/roblox/launcher.py) | `77fae7e0c14770460c589c22ecd43c3acb970925f26921dc036b6de7d4b15d1c` |
+| Roblox Mods Module (Modules/roblox/mods.py) | `dddac7e15b4853f1087cf818be9c59414a126f21da603ffe8b0e00f01a4cfcc5` |
+| Roblox Integrations Module (Modules/roblox/integrations.py) | `dfbe76fbdff7274d8a8f7f87dc342aaf0acd28551e54e4a53f123ab46d73e0e1` |
+| Roblox State Module (Modules/roblox/state.py) | `e35af79e32158a346a657ee537d9a0c0770471ed7ae0c4eb3a8faf9d8e78365f` |
+| Bootstrap Loader (OrangeBlox.py) | `2f98e0fc4d8b27144e611c0c7721fa5f73bf76208d710c6bc275eee70fad3b3b` |
 
 ## Credits
 1. Made by <a href="https://www.efaz.dev"><img src="https://img.shields.io/static/v1?label=&color=ff4b00&message=@EfazDev%20%F0%9F%8D%8A" alt="@EfazDev 🍊"></a>

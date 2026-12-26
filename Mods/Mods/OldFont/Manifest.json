@@ -2,5 +2,18 @@
     "name": "Old Font for Roblox v666+",
     "version": "1.0.0",
     "player_studio_support": true,
-    "list_in_normal_mods": false
+    "list_in_normal_mods": false,
+    "file_aliases": {
+        "content/fonts/BuilderExtended-Bold.otf": "content/fonts/GothamSSm-Medium.otf",
+        "content/fonts/BuilderExtended-SemiBold.otf": "content/fonts/GothamSSm-Medium.otf",
+        "content/fonts/BuilderSans-Bold.otf": "content/fonts/GothamSSm-Medium.otf",
+        "content/fonts/BuilderSans-Medium.otf": "content/fonts/GothamSSm-Medium.otf",
+        "content/fonts/Montserrat-Medium.ttf": "content/fonts/GothamSSm-Medium.otf",
+        "content/fonts/BuilderExtended-Regular.otf": "content/fonts/GothamSSm-Book.otf",
+        "content/fonts/BuilderSans-Regular.otf": "content/fonts/GothamSSm-Book.otf",
+        "content/fonts/Montserrat-Regular.ttf": "content/fonts/GothamSSm-Book.otf",
+        "content/fonts/BuilderSans-ExtraBold.otf": "content/fonts/GothamSSm-Black.otf",
+        "content/fonts/Montserrat-Black.ttf": "content/fonts/GothamSSm-Black.otf",
+        "content/fonts/Montserrat-Bold.ttf": "content/fonts/GothamSSm-Bold.otf"
+    }
 }

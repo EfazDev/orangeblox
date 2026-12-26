@@ -1,7 +1,7 @@
 # 
 # Orange API 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0l
+# v3.0.0a
 # 
 # Provided to Mod Scripts using variable OrangeAPI
 # Developers may use the following line to see the full API in Visual Studio Code:
@@ -9,7 +9,7 @@
 # 
 
 """
-Orange API 🍊 | Made by Efaz from efaz.dev | v2.6.0l
+Orange API 🍊 | Made by Efaz from efaz.dev | v3.0.0a
 \n
 Provided to OrangeBlox Mod Scripts using variable OrangeAPI during runtime.
 Developers may use the following line to get the full API notes in Visual Studio Code:
@@ -24,13 +24,14 @@ import threading
 import typing
 import json
 from urllib.parse import urlparse
-from PyKits import Colors
+import re
+from PyKits import Terminal
 
 # Variables
-current_version = {"version": "2.6.0l", "bootstrap_version": "2.6.0l"}
+current_version = {"version": "3.0.0a", "bootstrap_version": "3.0.0a"}
 request_queues = {}
 cached_information = {}
-colors_class = Colors()
+terminal = Terminal()
 translators = None
 debug_mode = False
 studio_mode = False
@@ -82,6 +83,7 @@ class Request:
                     self.success = False
                     self.code = 5
                     self.value = None
+                    self.timed_out = True
             else: raise InvalidRequested()
         else: raise InvalidOrangeAPI()
     def complete_request(self, code: int, value=None):
@@ -385,7 +387,7 @@ class OrangeAPI:
         **This function is only available in OrangeAPI v2.4.5g+**
 
         ```python
-        orangeblox_name = OrangeAPI.getOrangeBloxName() # -> "OrangeBlox"
+        obx_name = OrangeAPI.getOrangeBloxName() # -> "OrangeBlox"
         ```
         """
         return Request(self, self.__orangeapi_details__, "getOrangeBloxName").generateResponse().response
@@ -398,7 +400,7 @@ class OrangeAPI:
         **This function is only available in OrangeAPI v2.4.5g+**
 
         ```python
-        orangeblox_emoji = OrangeAPI.getOrangeBloxEmoji() # -> "🍊"
+        obx_emoji = OrangeAPI.getOrangeBloxEmoji() # -> "🍊"
         ```
         """
         return Request(self, self.__orangeapi_details__, "getOrangeBloxEmoji").generateResponse().response
@@ -411,7 +413,7 @@ class OrangeAPI:
         **This function is only available in OrangeAPI v2.4.5g+**
 
         ```python
-        orangeblox_color_ansi = OrangeAPI.getOrangeBloxColorAnsi() # -> 202
+        obx_color_ansi = OrangeAPI.getOrangeBloxColorAnsi() # -> 202
         ```
         """
         return Request(self, self.__orangeapi_details__, "getOrangeBloxColorAnsi").generateResponse().response
@@ -424,7 +426,7 @@ class OrangeAPI:
         **This function is only available in OrangeAPI v2.4.5g+**
 
         ```python
-        orangeblox_color_hex = OrangeAPI.getOrangeBloxColorHex() # -> "#ff4b00"
+        obx_color_hex = OrangeAPI.getOrangeBloxColorHex() # -> "#ff4b00"
         ```
         """
         return Request(self, self.__orangeapi_details__, "getOrangeBloxColorHex").generateResponse().response
@@ -902,7 +904,7 @@ class OrangeAPI:
         """
         if studio == None: studio = self.getStudioMode()
         return Request(self, self.__orangeapi_details__, "getRobloxThumbnailURL", {"studio": studio}).generateResponse().response
-    def sendDiscordWebhookMessage(self, title: str="Message from Mod Script", description: str=None, color: int=0, fields: list[DiscordWebhookField]=[], image: str="https://obx.efaz.dev/Images/DiscordIcon.png") -> typing.Optional[Response]: # Permission: sendDiscordWebhookMessage
+    def sendDiscordWebhookMessage(self, title: str="Message from Mod Script", description: str=None, color: int=0, fields: list[DiscordWebhookField]=[], image: str="https://obxstore.efaz.dev/Images/DiscordIcon.png") -> typing.Optional[Response]: # Permission: sendDiscordWebhookMessage
         """
         Send a Discord Webhook message to the user's Discord webhook!
 
@@ -1112,7 +1114,7 @@ class OrangeAPI:
         return Request(self, self.__orangeapi_details__, "createAppLock", {"name": name}).generateResponse().response
     def getPlatform(self, static: bool=False) -> str: # No Permission Needed
         """
-        Get the current running platform name. It may return Windows, macOS or Linux for when static is disabled. If it enabled, it will return platform.system()
+        Get the current running platform name. It may return Windows or macOS for when static is disabled. If it enabled, it will return platform.system()
         
         Permission: No Permission Needed | Level: 0 [Normal]
 
@@ -1135,7 +1137,7 @@ class OrangeAPI:
             elif s == "Darwin":
                 return "macOS"
             else:
-                return "Linux"
+                return s
     def getDebugMode(self) -> bool: # No Permission Needed
         """
         Get if the bootstrap is in Debug Mode
@@ -1188,7 +1190,7 @@ class OrangeAPI:
         ```
         """
         if Request(self, self.__orangeapi_details__, "getIfRobloxLaunched").generateResponse().response == False:
-            colors_class.print(f"[MOD SCRIPT]: {question}", 255)
+            terminal.print_main(f"[MOD SCRIPT]: {question}")
             return input(prompt)
         else:
             return None
@@ -1230,7 +1232,7 @@ class OrangeAPI:
         OrangeAPI.printMainMessage("Hello World!") # -> None
         ```
         """
-        colors_class.print(f"[MOD SCRIPT]: {self.translate(mes)}", 255)
+        terminal.print_main(f"[MOD SCRIPT]: {self.translate(mes)}")
     def printColoredMessage(self, mes: str, ansi: int) -> None: # No Permission Needed
         """
         Print a message on the python console using an ANSI 256 bit color number.
@@ -1243,9 +1245,20 @@ class OrangeAPI:
         OrangeAPI.printColoredMessage("Hello World!", 202) # -> None
         ```
         """
-        if isinstance(ansi, int): 
-            if ansi == 202 or ansi == 208 or ansi == 166: return
-            colors_class.print(f"[MOD SCRIPT]: {self.translate(mes)}", ansi)
+        if isinstance(ansi, int): terminal.print_ansi(f"[MOD SCRIPT]: {self.translate(mes)}", ansi)
+    def printGradientMessage(self, mes: str, color_stops: typing.List[str], angle: int=0) -> None: # No Permission Needed
+        """
+        Print a message on the python console using color stops (HEX values) and an angle (useful for messages with newlines).
+
+        Permission: No Permission Needed | Level: 0 [Normal]
+
+        **This function is only available in OrangeAPI v3.0.0+**
+
+        ```python
+        OrangeAPI.printGradientMessage("Hello!\nWorld,\nEveryone!", ["#ff0000", "#00ff00", "#0000ff"], 45) # -> None
+        ```
+        """
+        terminal.print_gradient(f"[MOD SCRIPT]: {self.translate(mes)}", color_stops, angle)
     def printErrorMessage(self, mes: str) -> None: # No Permission Needed
         """
         Print a red message on the python console using the bootstrap. [Indicates error]
@@ -1258,7 +1271,7 @@ class OrangeAPI:
         OrangeAPI.printErrorMessage("Uh oh!") # -> None
         ```
         """
-        colors_class.print(f"[MOD SCRIPT]: {self.translate(mes)}", 196)
+        terminal.print_error(f"[MOD SCRIPT]: {self.translate(mes)}")
     def printSuccessMessage(self, mes: str) -> None: # No Permission Needed
         """
         Print a green message on the python console using the bootstrap. [Indicates success]
@@ -1271,7 +1284,7 @@ class OrangeAPI:
         OrangeAPI.printSuccessMessage("Woo!") # -> None
         ```
         """
-        colors_class.print(f"[MOD SCRIPT]: {self.translate(mes)}", 82)
+        terminal.print_success(f"[MOD SCRIPT]: {self.translate(mes)}")
     def printWarnMessage(self, mes: str) -> None: # No Permission Needed
         """
         Print a yellow message on the python console using the bootstrap. [Indicates warning]
@@ -1284,7 +1297,7 @@ class OrangeAPI:
         OrangeAPI.printWarnMessage("Wait!") # -> None
         ```
         """
-        colors_class.print(f"[MOD SCRIPT]: {self.translate(mes)}", 226)
+        terminal.print_warning(f"[MOD SCRIPT]: {self.translate(mes)}")
     def printYellowMessage(self, mes: str) -> None: # No Permission Needed
         """
         Print a yellow message on the python console using the bootstrap. [Indicates warning]
@@ -1297,7 +1310,7 @@ class OrangeAPI:
         OrangeAPI.printWarnMessage("Wait!") # -> None
         ```
         """
-        return self.printWarnMessage(self.translate(mes))
+        return self.printWarnMessage(mes)
     def printDebugMessage(self, mes: str) -> None: # No Permission Needed
         """
         Print a yellow message on the python console using the bootstrap IF debug mode is enabled.
@@ -1310,7 +1323,7 @@ class OrangeAPI:
         OrangeAPI.printDebugMessage("Wait!") # -> None
         ```
         """
-        if debug_mode == True: colors_class.print(f"[MOD SCRIPT]: {self.translate(mes)}", 226)
+        if debug_mode == True: terminal.print_warning(f"[MOD SCRIPT]: {self.translate(mes)}")
     def translate(self, mes: str) -> str: # No Permission Needed
         """
         Translate a message to the current user's selected language using a localization set. If no localization set is found, it will return the original message.
@@ -1379,7 +1392,7 @@ class OrangeAPI:
             return {"bootstrap_version": current_version["bootstrap_version"], "api_version": current_version["version"]}
     def getIfBootstrapSupported(self, needed_version: str) -> bool: # No Permission Needed
         """
-        Get if the provided bootstrap version number is supported within the bootstrap (Provided >= Bootstrap)!
+        Get if the provided bootstrap version number is supported within the bootstrap (Provided <= Bootstrap)!
         
         Permission: No Permission Needed | Level: 0 [Normal]
 
@@ -1393,7 +1406,8 @@ class OrangeAPI:
         """
         about = self.about()
         bootstrap_version = about["bootstrap_version"]
-        return needed_version >= bootstrap_version
+        parse_ver = lambda v: tuple((0, int(x)) if x.isdigit() else (1, x) for x in re.findall(r"\d+|\w+", str(v)))
+        return parse_ver(needed_version) <= parse_ver(bootstrap_version)
 class OrangeAPIProxy:
     def __init__(self, api_ins: OrangeAPI): object.__setattr__(self, '_proxied_api', api_ins)
     def __getattr__(self, name): return getattr(self._proxied_api, name)

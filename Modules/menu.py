@@ -1,7 +1,7 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0l
+# v2.6.0m
 # 
 
 import Modules.config as cf
@@ -130,10 +130,10 @@ def tutorial():
                 "message": v,
                 "code": i
             })
-        selected_language = generateMenuSelection(langs_sel, before_input=ts(f"Current Language: {cf.language_names[cf.main_config.get('EFlagSelectedBootstrapLanguage', 'en')]}\n[WARNING! All messages are translated from Google Translate and may provide incorrect or malformed information.]"))
+        selected_language = generateMenuSelection(langs_sel, before_input=ts(f"Current Language: {cf.language_names[cf.main_config.get('EFlagSelectedBootstrapLanguage', 'en')]}\n[WARNING! All messages are translated using language models and may provide incorrect or malformed information.]"))
         if selected_language:
             cf.main_config["EFlagSelectedBootstrapLanguage"] = selected_language["code"]
-            cf.stdout.translation_obj.load_new_language(selected_language["code"])
+            cf.terminal.change_language(end_language=selected_language["code"])
             printMainMessage(f"Successfully set language to {cf.language_names[cf.main_config.get('EFlagSelectedBootstrapLanguage', 'en')]}! All future messages are now translated in this language.")
     if cf.main_config.get("EFlagDisableSettingsAccess") != True:
         printSystemMessage("--- Step 5 ---")
@@ -180,8 +180,8 @@ def backupAssistant():
         try:
             printMainMessage(f"Unwrapping {obName0()} file..")
             makedirs(backup_path)
-            zip_extract = cf.pip_class.unzipFile(backup_file, backup_path, ["FastFlagConfiguration.json", "Cursors", "Mods", "RobloxBrand"])
-            if zip_extract.returncode == 0:
+            zip_extract = cf.pip_class.unzipFile(backup_file, backup_path, ["Cursors", "Mods", "RobloxBrand"])
+            if zip_extract.returncode == 0 and (os.path.exists(os.path.join(backup_path, "FastFlagConfiguration.json")) or os.path.exists(os.path.join(backup_path, "Configuration.json"))):
                 printMainMessage("Copying Configuration.json..")
                 if os.path.exists(os.path.join(backup_path, "FastFlagConfiguration.json")):
                     with open(os.path.join(backup_path, "FastFlagConfiguration.json"), "r", encoding="utf-8") as f: cf.main_config = json.load(f)
@@ -190,32 +190,35 @@ def backupAssistant():
                     try: obfuscated_json = json.loads(obfuscated_json)
                     except Exception: obfuscated_json = json.loads(zlib.decompress(obfuscated_json))
                     cf.main_config = obfuscated_json
+                def transfer(src, dst):
+                    if os.path.exists(dst): shutil.rmtree(dst, ignore_errors=True)
+                    shutil.move(src, dst)
                 saveSettings()
                 printMainMessage("Copying AvatarEditorMaps..")
-                cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "AvatarEditorMaps"), os.path.join(cf.mods_folder, "AvatarEditorMaps"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                transfer(os.path.join(backup_path, "AvatarEditorMaps"), os.path.join(cf.mods_folder, "AvatarEditorMaps"))
                 printMainMessage("Copying Cursors..")
-                cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "Cursors"), os.path.join(cf.mods_folder, "Cursors"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                transfer(os.path.join(backup_path, "Cursors"), os.path.join(cf.mods_folder, "Cursors"))
                 if os.path.exists(os.path.join(backup_path, "PlayerSounds")):
                     printMainMessage("Copying PlayerSounds..")
-                    cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "PlayerSounds"), os.path.join(cf.mods_folder, "PlayerSounds"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                    transfer(os.path.join(backup_path, "PlayerSounds"), os.path.join(cf.mods_folder, "PlayerSounds"))
                 else:
                     printMainMessage("Copying DeathSounds..")
-                    cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "DeathSounds"), os.path.join(cf.mods_folder, "DeathSounds"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                    transfer(os.path.join(backup_path, "DeathSounds"), os.path.join(cf.mods_folder, "DeathSounds"))
                     if os.path.exists(os.path.join(cf.mods_folder, "DeathSounds")):
                         for i in os.listdir(os.path.join(cf.mods_folder, "DeathSounds")):
                             if os.path.isfile(os.path.join(cf.mods_folder, "DeathSounds", i)):
                                 possible_name = i.split(".")
                                 if len(possible_name) > 1: possible_name = possible_name[0]
                                 else: possible_name = i
-                                makedirs(os.path.join(backup_path, "PlayerSounds", possible_name))
+                                makedirs(os.path.join(cf.mods_folder, "PlayerSounds", possible_name))
                                 shutil.copy(os.path.join(cf.mods_folder, "DeathSounds", i), os.path.join(cf.mods_folder, "PlayerSounds", possible_name, "ouch.ogg"), follow_symlinks=False)
                         shutil.rmtree(os.path.join(cf.mods_folder, "DeathSounds"), ignore_errors=True)
                 printMainMessage("Copying Mods..")
-                cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "Mods"), os.path.join(cf.mods_folder, "Mods"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                transfer(os.path.join(backup_path, "Mods"), os.path.join(cf.mods_folder, "Mods"))
                 printMainMessage("Copying RobloxBrand..")
-                cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "RobloxBrand"), os.path.join(cf.mods_folder, "RobloxBrand"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                transfer(os.path.join(backup_path, "RobloxBrand"), os.path.join(cf.mods_folder, "RobloxBrand"))
                 printMainMessage("Copying RobloxStudioBrand..")
-                cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "RobloxStudioBrand"), os.path.join(cf.mods_folder, "RobloxStudioBrand"), dirs_exist_ok=True, ignore_if_not_exist=True)
+                transfer(os.path.join(backup_path, "RobloxStudioBrand"), os.path.join(cf.mods_folder, "RobloxStudioBrand"))
                 printMainMessage("Finished transferring! Deleting backup data..")
                 if os.path.exists(backup_path): shutil.rmtree(backup_path, ignore_errors=True)
                 if os.path.exists(os.path.join(cf.cur_path, "Backup.obx")): os.remove(os.path.join(cf.cur_path, "Backup.obx"))
@@ -232,88 +235,58 @@ def backupAssistant():
             return
 def urlSchemeHandler():
     url = cf.given_args[1]
-    if ("efaz-bootstrap" in url or url.startswith("obx-launch") or ("orangeblox" in url and not url.endswith(".obx"))) and not (url.startswith("obx-launch-studio") or url.startswith("obx-launch-player")) and not os.path.isfile(url):
+    if ("efaz-bootstrap" in url or "orangeblox" in url or url.startswith("obx-launch")) and not (url.startswith("obx-launch-studio") or url.startswith("obx-launch-player")) and not os.path.isfile(url):
         try:
             if "obx-launch" in url: cf.given_args[1] = cf.given_args[1].replace("obx-launch ", "").replace("obx-launch", "")
-            if "continue" in url: continueToRoblox()
-            elif "run-studio" in url: continueToRoblox(studio=True)
-            elif "url-quick-launch" in url: urlQuickLaunch()
-            elif "new" in url: continueToRoblox()
-            elif "reconnect-studio" in url: connectExistingRobloxWindow(studio=True)
-            elif "reconnect" in url: connectExistingRobloxWindow()
-            elif "python-updates" in url: 
-                continueToUpdatePython()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "python-module-updates" in url: 
-                continueToUpdatePythonModules()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "fflag-install" in url:
-                continueToRobloxManager()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "roblox-manager" in url:
-                continueToRobloxManager()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "settings" in url:
-                continueToSettings()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "sync-to-install" in url:
-                syncToFFlagConfiguration()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "sync-from-install" in url:
-                syncFromFFlagConfiguration()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "end-roblox-studio" in url:
-                continueToEndRobloxInstances(studio=True)
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "end-roblox" in url:
-                continueToEndRobloxInstances()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "reinstall-roblox" in url:
-                continueToInstallRobloxOptions(reinstall=True)
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "roblox-installer-options" in url:
-                continueToInstallRobloxOptions()
-                if not ("?quick-action=true" in url): optionSelection()
-                else:  optionSelection(isRedirectedFromApp=True)
-            elif ("credits" in url) or ("about" in url):
-                continueToCredits()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "mods" in url:
-                continueToModsManager()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif "temporary-storage" in url or "clear-logs" in url:
-                continueToClearTemporaryStorage()
-                if not ("?quick-action=true" in url): optionSelection()
-                else: optionSelection(isRedirectedFromApp=True)
-            elif ("shortcuts/" in url): continueToLinkShortcuts(url)
-            else:
-                printSystemMessage("--- Unknown URL ---")
-                printMainMessage("There was an issue trying to parse your URL scheme. Please select an option below to continue:")
-                printDebugMessage(f"URL Scheme Requested: {url}")
-                printDebugMessage(f"Arguments Received: {cf.given_args}")
-                printMainMessage("[1] Return to Main Menu")
-                printMainMessage("[2] Continue to Roblox")
-                printMainMessage("[*] End Process")
-                res = input("> ")
-                if res == "1":
-                    cf.given_args = ["Main.py"]
-                    launch()
-                elif res == "2":
-                    cf.given_args = ["orangeblox://continue"]
-                    continueToRoblox()
-                else: sys.exit(0)
+            routes = {
+                "continue": continueToRoblox,
+                "run-studio": lambda: continueToRoblox(studio=True),
+                "url-quick-launch": urlQuickLaunch,
+                "new": continueToRoblox,
+                "reconnect-studio": lambda: connectExistingRobloxWindow(studio=True),
+                "reconnect": connectExistingRobloxWindow,
+                "python-updates": continueToUpdatePython,
+                "python-module-updates": continueToUpdatePythonModules,
+                "fflag-install": continueToRobloxManager,
+                "roblox-manager": continueToRobloxManager,
+                "settings": continueToSettings,
+                "sync-to-install": syncToFFlagConfiguration,
+                "sync-from-install": syncFromFFlagConfiguration,
+                "end-roblox-studio": lambda: continueToEndRobloxInstances(studio=True),
+                "end-roblox": continueToEndRobloxInstances,
+                "reinstall-roblox": lambda: continueToInstallRobloxOptions(reinstall=True),
+                "roblox-installer-options": continueToInstallRobloxOptions,
+                "credits": continueToCredits,
+                "about": continueToCredits,
+                "mods": continueToModsManager,
+                "temporary-storage": continueToClearTemporaryStorage,
+                "clear-logs": continueToClearTemporaryStorage
+            }
+            handled = False
+            for route_key, route_func in routes.items():
+                if route_key in url:
+                    route_func()
+                    optionSelection(isRedirectedFromApp=("?quick-action=true" in url))
+                    handled = True
+                    break
+            if not handled:
+                if "shortcuts/" in url: continueToLinkShortcuts(url)
+                else:
+                    printSystemMessage("--- Unknown URL ---")
+                    printMainMessage("There was an issue trying to parse your URL scheme. Please select an option below to continue:")
+                    printDebugMessage(f"URL Scheme Requested: {url}")
+                    printDebugMessage(f"Arguments Received: {cf.given_args}")
+                    printMainMessage("[1] Return to Main Menu")
+                    printMainMessage("[2] Continue to Roblox")
+                    printMainMessage("[*] End Process")
+                    res = input("> ")
+                    if res == "1":
+                        cf.given_args = ["Main.py"]
+                        launch()
+                    elif res == "2":
+                        cf.given_args = ["Main.py", "orangeblox://continue"]
+                        continueToRoblox()
+                    else: sys.exit(0)
         except BaseException as e:
             if isinstance(e, SystemExit): raise e
             printErrorMessage("Uh oh! A Python exception that causes the script to end has occurred!")
@@ -322,7 +295,7 @@ def urlSchemeHandler():
             if not ("?quick-action=true" in url): optionSelection()
             else: optionSelection(isRedirectedFromApp=True)
     elif os.path.isfile(url):
-        if url.endswith(".rbxl") or url.endswith(".rbxlx"):
+        if url.endswith(".rbx"):
             printSystemMessage("--- Redirecting to Roblox Studio! ---")
             printMainMessage("Successfully loaded Roblox URL Scheme! Continuing to Roblox Studio..")
             cf.run_studio = True
@@ -335,7 +308,7 @@ def urlSchemeHandler():
                     printErrorMessage("This operation is dangerous to use if not used carefully and will overwrite your Mods and Configuration.")
                     printErrorMessage("If someone that you have recently met sent you this file, do not use!!")
                     printErrorMessage("Please backup your Fast Flag Configurations and Mods as this may break before continuing!")
-                    PyKits.TimerBar(30, "Are you sure you want to continue with this file? (y/n)", False).start()
+                    PyKits.TimerBar(cf.terminal, 30, "Are you sure you want to continue with this file? (y/n)", False).start()
                     d = input("> ")
                     if isYes(d) == True:
                         backup_path = os.path.join(cf.cur_path, "Backup")
@@ -343,8 +316,8 @@ def urlSchemeHandler():
                         try:
                             printMainMessage(f"Unwrapping {obName0()} file..")
                             makedirs(backup_path)
-                            zip_extract = cf.pip_class.unzipFile(backup_file, backup_path, ["FastFlagConfiguration.json", "Cursors", "Mods", "RobloxBrand"])
-                            if zip_extract.returncode == 0:
+                            zip_extract = cf.pip_class.unzipFile(backup_file, backup_path, ["Cursors", "Mods", "RobloxBrand"])
+                            if zip_extract.returncode == 0 and (os.path.exists(os.path.join(backup_path, "FastFlagConfiguration.json")) or os.path.exists(os.path.join(backup_path, "Configuration.json"))):
                                 printMainMessage("Validating Backup Metadata..")
                                 back_metadata = {
                                     "installer_version": "0.0.0",
@@ -387,15 +360,15 @@ def urlSchemeHandler():
                                 else:
                                     printMainMessage("Copying DeathSounds..")
                                     cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "DeathSounds"), os.path.join(cf.mods_folder, "DeathSounds"), dirs_exist_ok=True, ignore_if_not_exist=True)
-                                    if os.path.exists(os.path.join(cf.cur_path, "DeathSounds")):
-                                        for i in os.listdir(os.path.join(cf.cur_path, "DeathSounds")):
-                                            if os.path.isfile(os.path.join(cf.cur_path, "DeathSounds", i)):
+                                    if os.path.exists(os.path.join(cf.mods_folder, "DeathSounds")):
+                                        for i in os.listdir(os.path.join(cf.mods_folder, "DeathSounds")):
+                                            if os.path.isfile(os.path.join(cf.mods_folder, "DeathSounds", i)):
                                                 possible_name = i.split(".")
                                                 if len(possible_name) > 1: possible_name = possible_name[0]
                                                 else: possible_name = i
-                                                makedirs(os.path.join(backup_path, "PlayerSounds", possible_name))
-                                                shutil.copy(os.path.join(cf.cur_path, "DeathSounds", i), os.path.join(cf.mods_folder, "PlayerSounds", possible_name, "ouch.ogg"), follow_symlinks=False)
-                                        shutil.rmtree(os.path.join(cf.cur_path, "DeathSounds"), ignore_errors=True)
+                                                makedirs(os.path.join(cf.mods_folder, "PlayerSounds", possible_name))
+                                                shutil.copy(os.path.join(cf.mods_folder, "DeathSounds", i), os.path.join(cf.mods_folder, "PlayerSounds", possible_name, "ouch.ogg"), follow_symlinks=False)
+                                        shutil.rmtree(os.path.join(cf.mods_folder, "DeathSounds"), ignore_errors=True)
                                 printMainMessage("Copying Mods..")
                                 cf.pip_class.copyTreeWithMetadata(os.path.join(backup_path, "Mods"), os.path.join(cf.mods_folder, "Mods"), dirs_exist_ok=True, ignore_if_not_exist=True)
                                 printMainMessage("Copying RobloxBrand..")
@@ -451,15 +424,15 @@ def urlSchemeHandler():
         printMainMessage("[*] End Process")
         res = input("> ")
         if res == "1":
-            cf.given_args = []
+            cf.given_args = ["Main.py"]
             launch()
         elif res == "2":
-            cf.given_args = ["orangeblox://continue"]
+            cf.given_args = ["Main.py", "orangeblox://continue"]
             continueToRoblox()
         else: sys.exit(0)
 def mainMenu():
-    rbx_open = cf.handler.getIfRobloxIsOpen()
-    rbx_studio_open = cf.handler.getIfRobloxIsOpen(studio=True)
+    rbx_open = cf.rbxm.getIfRobloxIsOpen()
+    rbx_studio_open = cf.rbxm.getIfRobloxIsOpen(studio=True)
     generated_ui_options = []
     generated_ui_options.append({
         "index": 1, 
@@ -542,7 +515,7 @@ def mainMenu():
             if current_python_version != latest_python_version and latest_python_version:
                 generated_ui_options.append({
                     "index": 8.5, 
-                    "message": ts(f"Update Python {cf.colors_class.wrap(f'[v{current_python_version} => v{latest_python_version}]', 226 if is_python_beta else 82)}"), 
+                    "message": ts(f"Update Python {cf.terminal.wrap_ansi(f'[v{current_python_version} => v{latest_python_version}]', 226 if is_python_beta else 82)}"), 
                     "func": continueToUpdatePython, 
                     "go_to_rbx": True, 
                     "end_mes": ts("Python has been updated!"),
@@ -568,7 +541,7 @@ def mainMenu():
             if len(modules_updating) > 0:
                 generated_ui_options.append({
                     "index": 8.75, 
-                    "message": ts(f"Update Python Modules {cf.colors_class.wrap(f'[+{len(modules_updating)}]', 82)}"), 
+                    "message": ts(f"Update Python Modules {cf.terminal.wrap_ansi(f'[+{len(modules_updating)}]', 82)}"), 
                     "func": continueToUpdatePythonModules, 
                     "go_to_rbx": True, 
                     "end_mes": ts("Python Modules has been updated!"),
@@ -582,7 +555,7 @@ def mainMenu():
             unic = ""
             version_server = cf.main_config.get("EFlagBootstrapUpdateServer", "https://obx.efaz.dev/Version.json")
             if version_server == "https://obx.efaz.dev/Version.json": emoji_to_define_update = "✅"; get_updates_anyway = True; unic = "82"
-            elif version_server == "https://obxbeta.efaz.dev/Version.json" or version_server == "https://raw.githubusercontent.com/EfazDev/orangeblox/refs/heads/beta/Version.json": emoji_to_define_update = "⚠️"; get_updates_anyway = True; unic = "226"
+            elif version_server == "https://obxbeta.efaz.dev/Version.json": emoji_to_define_update = "⚠️"; get_updates_anyway = True; unic = "226"
             elif cf.main_config.get("EFlagUpdatesAuthorizationKey", "") != "": emoji_to_define_update = "🔨"; get_updates_anyway = True; unic = "226"
             else: emoji_to_define_update = "❌"; get_updates_anyway = False; unic = "196"
             if get_updates_anyway == True:
@@ -593,7 +566,7 @@ def mainMenu():
                     latest_vers = latest_vers_res.json
                     if cf.current_version.get("version"):
                         if cf.current_version.get("version", "1.0.0") < latest_vers.get("latest_version", "1.0.0"):
-                            versio_name = cf.colors_class.wrap(ts(f'New Updates Available! [v{cf.current_version.get("version", "1.0.0")} => v{latest_vers.get("latest_version", "1.0.0")}] [{emoji_to_define_update}]'), unic)
+                            versio_name = cf.terminal.wrap_ansi(ts(f'New Updates Available! [v{cf.current_version.get("version", "1.0.0")} => v{latest_vers.get("latest_version", "1.0.0")}] [{emoji_to_define_update}]'), unic)
                             if os.path.exists(generateFileKey("OrangeBloxUpdate")):
                                 with open(generateFileKey("OrangeBloxUpdate"), "r", encoding="utf-8") as f: ss = f.read()
                                 if ss == versio_name: return
@@ -614,13 +587,13 @@ def mainMenu():
         })
     else:
         version_server = cf.main_config.get("EFlagBootstrapUpdateServer", "https://obx.efaz.dev/Version.json")
-        if version_server == "https://obx.efaz.dev/Version.json": emoji_to_define_update = "✅"; unic = "82"
-        elif version_server == "https://obxbeta.efaz.dev/Version.json" or version_server == "https://raw.githubusercontent.com/EfazDev/orangeblox/refs/heads/beta/Version.json": emoji_to_define_update = "⚠️"; unic = "226"
-        elif cf.main_config.get("EFlagUpdatesAuthorizationKey", "") != "": emoji_to_define_update = "🔨"; unic = "226"
-        else: emoji_to_define_update = "❌"; unic = "196"
+        if version_server == "https://obx.efaz.dev/Version.json": emoji_to_define_update = "✅"; unic = 82
+        elif version_server == "https://obxbeta.efaz.dev/Version.json": emoji_to_define_update = "⚠️"; unic = 226
+        elif cf.main_config.get("EFlagUpdatesAuthorizationKey", "") != "": emoji_to_define_update = "🔨"; unic = 226
+        else: emoji_to_define_update = "❌"; unic = 196
         generated_ui_options.append({
             "index": 9, 
-            "message": cf.colors_class.wrap(ts(f"Check for Updates [{emoji_to_define_update}]"), unic), 
+            "message": cf.terminal.wrap_ansi(ts(f"Check for Updates [{emoji_to_define_update}]"), unic), 
             "func": continueToUpdates, 
             "go_to_rbx": True, 
             "end_mes": ts("Finished checking for updates!"),

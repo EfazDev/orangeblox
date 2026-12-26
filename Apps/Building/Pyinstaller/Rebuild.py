@@ -7,6 +7,9 @@ Contains metadata and commands for rebuilding OrangeBlox!
 # Modules
 import os
 import shutil
+import subprocess
+import zipfile
+import tempfile
 
 # Commands
 PRINT = 0
@@ -33,8 +36,12 @@ variables = {}
 cur_path = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../", "../", "../"))
 cwd = cur_path
 prefix_print = "Rebuild OrangeBlox @ "
+win_tmp_dir = os.path.join(tempfile.gettempdir(), "obx_pyinstaller_output_win")
+mac_tmp_dir_arm = os.path.join(tempfile.gettempdir(), "obx_pyinstaller_output_marm")
+mac_tmp_dir_intel = os.path.join(tempfile.gettempdir(), "obx_pyinstaller_output_mintel")
+mac_st_dir = os.path.join(tempfile.gettempdir(), "obx_pyinstaller_output_mst")
 
-os.environ["MACOSX_DEPLOYMENT_TARGET"] = "10.15"
+os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
 def init(*argv):
     global args
     args = argv
@@ -53,65 +60,98 @@ def macos_clean_up():
         [PRINT, "Cleaning Up.."],
         [RUN, REGULAR, ["/bin/rm", "-rf", "./Apps/Building/OrangeBlox.app/", "./Apps/Building/OrangeBlox/", "./Apps/OrangeBloxMac/", "./__pycache__/"]],
     ]
+
+def macos_codesign(): 
+    return 4, [
+        [RUN, REGULAR, ["/bin/rm", "-rf", "./Apps/Building/OrangeBlox.app/Contents/_CodeSignature/"]],
+        [RUN, REGULAR, ["/usr/bin/xattr", "-dr", "com.apple.metadata:_kMDItemUserTags", "./Apps/Building/OrangeBlox.app"]],
+        [RUN, REGULAR, ["/usr/bin/xattr", "-dr", "com.apple.FinderInfo", "./Apps/Building/OrangeBlox.app"]],
+        [RUN, REGULAR, ["/usr/bin/xattr", "-cr", "./Apps/Building/OrangeBlox.app"]],
+        [RUN, REGULAR, ["/usr/bin/codesign", "-s", getArg(0, os.environ.get("OBX_CODESIGN_IDENTITY", "-")), "--force", "--all-architectures", "--timestamp", "--deep", "./Apps/Building/OrangeBlox.app", "--entitlements", "./Apps/Storage/Entitlements.plist"]]
+    ]
+def macos_combine_zips(ar, other):
+    zp = os.path.join(cur_path, "Apps", "OrangeBloxMac.zip")
+    st = mac_st_dir
+    if os.path.exists(zp):
+        try:
+            with zipfile.ZipFile(zp, "r") as zf: has_other = any(x.startswith(other + "/") for x in zf.namelist())
+            if has_other: subprocess.run(["/usr/bin/unzip", "-q", "-o", zp, f"{other}/*", "-d", st])
+        except Exception: pass
+    tmp_zp = zp + ".tmp.zip"
+    if os.path.exists(tmp_zp): os.remove(tmp_zp)
+    items = [d for d in ("arm64", "intel") if os.path.exists(os.path.join(st, d))]
+    subprocess.run(["/usr/bin/zip", "-r", "-y", "-q", tmp_zp, *items], cwd=st)
+    if os.path.exists(tmp_zp):
+        if os.path.exists(zp): os.remove(zp)
+        os.rename(tmp_zp, zp)
+    shutil.rmtree(st, ignore_errors=True)
+    return []
 def windows_rebuild():
     s = []
-    if shutil.which("signtool"):
+    if shutil.which("signtool") and os.environ.get("OBX_SKIP_SIGN") != "1":
         signtool = shutil.which("signtool")
         s = [
             [PRINT, "Signing Pyinstaller Package.."],
-            [RUN, REGULAR, [signtool, "sign", "/a", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256", os.path.join(variables["building_dir"], "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")]],
+            [RUN, REGULAR, [signtool, "sign", "/a", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256", os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")]],
         ]
     powershell = shutil.which("powershell")
     return [
         [FUNCTION, generate_script_hash],
         [PRINT, "Building Pyinstaller Package.."],
-        [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_Windows.spec", "--clean", "--distpath", "Apps/Building", "--noconfirm"]],
-        [MAKE_DIR, os.path.join(variables["building_dir"], "OrangeBloxWindows")],
-        [MAKE_DIR, os.path.join(variables["building_dir"], "OrangeBloxWindows", variables["arch"])],
-        [MOVE, os.path.join(variables["building_dir"], "OrangeBlox.exe"), os.path.join(variables["building_dir"], "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")],
-        [MOVE, os.path.join(variables["building_dir"], "_internal"), os.path.join(variables["building_dir"], "OrangeBloxWindows", variables["arch"], "_internal")],
-        [MOVE, os.path.join(variables["building_dir"], "OrangeBlox", "OrangeBlox.exe"), os.path.join(variables["building_dir"], "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")],
-        [MOVE, os.path.join(variables["building_dir"], "OrangeBlox", "_internal"), os.path.join(variables["building_dir"], "OrangeBloxWindows", variables["arch"], "_internal")],
+        [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_Windows.spec", "--clean", "--distpath", win_tmp_dir, "--noconfirm"]],
+        [MAKE_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows")],
+        [MAKE_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"])],
+        [MOVE, os.path.join(win_tmp_dir, "OrangeBlox.exe"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")],
+        [MOVE, os.path.join(win_tmp_dir, "_internal"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "_internal")],
+        [MOVE, os.path.join(win_tmp_dir, "OrangeBlox", "OrangeBlox.exe"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "OrangeBlox.exe")],
+        [MOVE, os.path.join(win_tmp_dir, "OrangeBlox", "_internal"), os.path.join(win_tmp_dir, "OrangeBloxWindows", variables["arch"], "_internal")],
     ] + s + [
         [PRINT, "Compressing Package.."],
-        [RUN, REGULAR, [powershell, "Compress-Archive", "-Path", os.path.join(variables["building_dir"], "OrangeBloxWindows", "*"), "-Update", "-DestinationPath", os.path.join(cur_path, "Apps", "OrangeBloxWindows.zip")]],
+        [RUN, REGULAR, [powershell, "Compress-Archive", "-Path", os.path.join(win_tmp_dir, "OrangeBloxWindows", "*"), "-Update", "-DestinationPath", os.path.join(cur_path, "Apps", "OrangeBloxWindows.zip")]],
         [PRINT, "Cleaning up.."],
-        [RM_DIR, os.path.join(variables["building_dir"], "OrangeBloxWindows")],
+        [RM_DIR, os.path.join(win_tmp_dir, "OrangeBloxWindows")],
         [RM_DIR, os.path.join(cur_path, "__pycache__")],
-        [RM_DIR, os.path.join(variables["building_dir"], "OrangeBlox")],
+        [RM_DIR, os.path.join(win_tmp_dir, "OrangeBlox")],
         [RM_DIR, os.path.join(cur_path, "build")],
         [RM_DIR, os.path.join(cur_path, "Apps", "Scripts", "Nuitka", "__pycache__")]
     ]
+
 macos = {
     "intel": [
-        [PRINT, "Removing Existing OrangeBloxMacIntel.zip.."],
-        [RUN, REGULAR, ["/bin/rm", "-f", "./Apps/OrangeBloxMacIntel.zip"]],
         [FUNCTION, generate_script_hash],
         [PRINT, "Building Pyinstaller Package.."],
-        [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_macOSIntel.spec", "--clean", "--distpath", "Apps/Building", "--noconfirm"]],
-        [PRINT, "Creating OrangeBloxMacIntel.zip.."],
-        [CD, "./Apps/Building"],
-        [RUN, REGULAR, ["/usr/bin/zip", "-r", "-y", "../OrangeBloxMacIntel.zip", "OrangeBlox.app"]],
-        [CD, "../Storage"],
-        [RUN, REGULAR, ["/usr/bin/zip", "-r", "-y", "../OrangeBloxMacIntel.zip", "OrangePlayRoblox.app", "OrangeRunStudio.app"]],
-        [RESET_CD],
+        [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_macOSIntel.spec", "--clean", "--distpath", mac_tmp_dir_intel, "--noconfirm"]],
+        [RM_DIR, os.path.join(mac_st_dir, "intel")],
+        [MAKE_DIR, os.path.join(mac_st_dir, "intel")],
+        [PRINT, "Signing Package.."],
+        [LOOP, macos_codesign],
+        [PRINT, "Copying Files.."],
+        [RUN, REGULAR, ["/bin/cp", "./Apps/Building/Nuitka/Info.plist", mac_tmp_dir_intel + "/OrangeBlox.app/Contents/Info.plist"]],
+        [RUN, REGULAR, ["/bin/cp", "-r", mac_tmp_dir_intel + "/OrangeBlox.app", os.path.join(mac_st_dir, "intel", "OrangeBlox.app")]],
+        [RUN, REGULAR, ["/bin/cp", "-r", "./Apps/Storage/OrangePlayRoblox.app", os.path.join(mac_st_dir, "intel", "OrangePlayRoblox.app")]],
+        [RUN, REGULAR, ["/bin/cp", "-r", "./Apps/Storage/OrangeRunStudio.app", os.path.join(mac_st_dir, "intel", "OrangeRunStudio.app")]],
+        [PRINT, "Compressing Package.."],
+        [FUNCTION, lambda: macos_combine_zips("intel", "arm64")],
         [FUNCTION, macos_clean_up],
         [RM_DIR, "./Apps/Building/Pyinstaller/__pycache__"],
         [PRINT, "Successfully rebuilt OrangeBlox for Intel macOS!"],
-        [PRINT, "Check the Apps folder for the generated ZIP file! File: ./Apps/OrangeBloxMacIntel.zip"]
+        [PRINT, "Check the Apps folder for the generated ZIP file! File: ./Apps/OrangeBloxMac.zip"]
     ],
     "arm": [
-        [PRINT, "Removing Existing OrangeBloxMac.zip.."],
-        [RUN, REGULAR, ["/bin/rm", "-f", "./Apps/OrangeBloxMac.zip"]],
         [FUNCTION, generate_script_hash],
         [PRINT, "Building Pyinstaller Package.."],
-        [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_macOS.spec", "--clean", "--distpath", "Apps/Building", "--noconfirm"]],
-        [PRINT, "Creating OrangeBloxMac.zip.."],
-        [CD, "./Apps/Building"],
-        [RUN, REGULAR, ["/usr/bin/zip", "-r", "-y", "../OrangeBloxMac.zip", "OrangeBlox.app"]],
-        [CD, "../Storage"],
-        [RUN, REGULAR, ["/usr/bin/zip", "-r", "-y", "../OrangeBloxMac.zip", "OrangePlayRoblox.app", "OrangeRunStudio.app"]],
-        [RESET_CD],
+        [RUN, PYINSTALLER, ["./Apps/Building/Pyinstaller/OrangeBlox_macOS.spec", "--clean", "--distpath", mac_tmp_dir_arm, "--noconfirm"]],
+        [RM_DIR, os.path.join(mac_st_dir, "arm64")],
+        [MAKE_DIR, os.path.join(mac_st_dir, "arm64")],
+        [PRINT, "Signing Package.."],
+        [LOOP, macos_codesign],
+        [PRINT, "Copying Files.."],
+        [RUN, REGULAR, ["/bin/cp", "./Apps/Building/Nuitka/Info.plist", mac_tmp_dir_arm + "/OrangeBlox.app/Contents/Info.plist"]],
+        [RUN, REGULAR, ["/bin/cp", "-r", mac_tmp_dir_arm + "/OrangeBlox.app", os.path.join(mac_st_dir, "arm64", "OrangeBlox.app")]],
+        [RUN, REGULAR, ["/bin/cp", "-r", "./Apps/Storage/OrangePlayRoblox.app", os.path.join(mac_st_dir, "arm64", "OrangePlayRoblox.app")]],
+        [RUN, REGULAR, ["/bin/cp", "-r", "./Apps/Storage/OrangeRunStudio.app", os.path.join(mac_st_dir, "arm64", "OrangeRunStudio.app")]],
+        [PRINT, "Compressing Package.."],
+        [FUNCTION, lambda: macos_combine_zips("arm64", "intel")],
         [FUNCTION, macos_clean_up],
         [RM_DIR, "./Apps/Building/Pyinstaller/__pycache__"],
         [PRINT, "Successfully rebuilt OrangeBlox for arm64 macOS!"],

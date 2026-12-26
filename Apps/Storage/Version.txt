@@ -1,7 +1,7 @@
 VSVersionInfo(
     ffi=FixedFileInfo(
-        filevers=(2, 6, 0, 108),
-        prodvers=(2, 6, 0, 108),
+        filevers=(2, 6, 0, 109),
+        prodvers=(2, 6, 0, 109),
         mask=0x3f,
         flags=0x0,
         OS=0x40004,

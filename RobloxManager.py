@@ -1,65 +1,61 @@
 # 
 # Roblox Manager
 # Made by Efaz from efaz.dev
-# v2.7.7
+# v2.8.0
 # 
 # Fulfill your Roblox needs and configuration through Python!
 # 
 
 import os
-import re
 import sys
 import json
 import time
-import zlib
-import shlex
-import struct
 import PyKits
-import base64
-import shutil
 import typing
-import hashlib
-import platform
-import datetime
-import subprocess
-import urllib.parse
-import xml.dom.minidom
-import concurrent.futures
-import xml.etree.ElementTree as ET
+import functools
+from collections import defaultdict
 
 # Variables
-main_os = platform.system()
+main_os = "Darwin" if sys.platform == "darwin" else ("Windows" if sys.platform == "win32" else sys.platform)
 cur_path = os.path.dirname(os.path.abspath(__file__))
-user_folder = (os.path.expanduser("~") if main_os == "Darwin" else os.getenv('LOCALAPPDATA'))
+_local_appdata = os.getenv('LOCALAPPDATA')
+user_folder = (os.path.expanduser("~") if main_os == "Darwin" else _local_appdata)
 orangeblox_mode = False
 installable_app_folder = None
-script_version = "2.7.7"
+script_version = "2.8.0"
 
 # Base Functions 1
+@functools.lru_cache(maxsize=1)
+def getUserFolder(): return os.path.expanduser("~")
+@functools.lru_cache(maxsize=1)
+def _getMachineArch() -> str:
+    import platform
+    return platform.machine()
+@functools.lru_cache(maxsize=16)
+def _which(cmd: str) -> typing.Optional[str]:
+    import shutil
+    return shutil.which(cmd)
+@functools.lru_cache(maxsize=1)
 def getLocalAppData():
-    ma_os = platform.system()
-    if ma_os == "Windows": return os.path.expandvars(r'%LOCALAPPDATA%')
-    elif ma_os == "Darwin": return f'{os.path.expanduser("~")}/Library/'
-    else: return f'{os.path.expanduser("~")}/'
-def getUserFolder():
-    ma_os = platform.system()
-    return os.path.expanduser("~")
+    if main_os == "Windows": return _local_appdata or os.path.expandvars(r'%LOCALAPPDATA%')
+    elif main_os == "Darwin": return f'{getUserFolder()}/Library/'
+    else: return f'{getUserFolder()}/'
+@functools.lru_cache(maxsize=1)
 def getIfLoggedInIsMacOSAdmin():
-    ma_os = platform.system()
-    if ma_os == "Darwin":
-        import grp
+    if main_os == "Darwin":
+        import grp  # type: ignore
         username = os.path.basename(getUserFolder())
         try: return username in grp.getgrnam("admin").gr_mem
         except KeyError: return False
-    else: return False
+    return False
+@functools.lru_cache(maxsize=1)
 def getInstallableApplicationsFolder():
     global installable_app_folder
-    ma_os = platform.system()
     if installable_app_folder: return installable_app_folder
-    if ma_os == "Darwin":
+    if main_os == "Darwin":
         if getIfLoggedInIsMacOSAdmin(): installable_app_folder = os.path.join("/", "Applications")
         else: installable_app_folder = os.path.join(getUserFolder(), "Applications")
-    elif ma_os == "Windows": installable_app_folder = getLocalAppData()
+    elif main_os == "Windows": installable_app_folder = getLocalAppData()
     return installable_app_folder
 
 # Customizable Variables
@@ -67,11 +63,26 @@ macOS_dir = os.path.join(getInstallableApplicationsFolder(), "Roblox.app")  # Th
 macOS_studioDir = os.path.join(getInstallableApplicationsFolder(), "RobloxStudio.app")  # This is Roblox macOS path
 macOS_beforeClientServices = os.path.join("Contents", "MacOS") # This is a partial path for the executables are located for macOS Roblox, do not edit
 macOS_installedPath = os.path.join(getInstallableApplicationsFolder()) # This is where Roblox is installed on macOS
-windows_dir = os.path.join(os.getenv('LOCALAPPDATA') if os.getenv('LOCALAPPDATA') else "", "Roblox") # This is the Roblox folder in Windows App Data
+windows_dir = os.path.join(_local_appdata if _local_appdata else "", "Roblox") # This is the Roblox folder in Windows App Data
 windows_versions_dir = os.path.join(windows_dir, "Versions") # This is the Roblox versions folder path
 windows_player_folder_name = "" # This is the version folder name for Roblox Player
 windows_studio_folder_name = "" # This is the version folder name for Roblox Studio
 submit_status = None # This is a SubmitStatus handler class used for alerting status of functions.
+
+class _LazyRegex:
+    __slots__ = ("_pattern", "_ignorecase", "_multiline", "_name")
+    def __init__(self, pattern, ignorecase: bool = False, multiline: bool = False):
+        self._pattern = pattern
+        self._ignorecase = ignorecase
+        self._multiline = multiline
+        self._name = ""
+    def __set_name__(self, owner, name): self._name = name
+    def __get__(self, obj, objtype=None):
+        import re
+        flags = (re.IGNORECASE if self._ignorecase else 0) | (re.MULTILINE if self._multiline else 0)
+        compiled = re.compile(self._pattern, flags)
+        if objtype is not None and self._name: setattr(objtype, self._name, compiled)
+        return compiled
 
 # Typing Literals
 if sys.version_info >= (3, 8, 0):
@@ -142,17 +153,14 @@ if sys.version_info >= (3, 8, 0):
 else: robloxInstanceTotalLiteralEventNames = typing.Union[str, bytes]
 
 # Base Functions 2
-def ts(mes):
-    mes = str(mes)
-    if hasattr(sys.stdout, "translate"): mes = sys.stdout.translate(mes)
-    return mes
-def printMainMessage(mes): colors_class.print(ts(mes), 255)
-def printErrorMessage(mes): colors_class.print(ts(mes), 196)
-def printSuccessMessage(mes): colors_class.print(ts(mes), 82)
-def printWarnMessage(mes): colors_class.print(ts(mes), 202)
-def printYellowMessage(mes): colors_class.print(ts(mes), 226)
+def ts(mes): return terminal.stdout_translate(mes)
+def printMainMessage(mes): terminal.print_main(ts(mes))
+def printErrorMessage(mes): terminal.print_error(ts(mes))
+def printSuccessMessage(mes): terminal.print_success(ts(mes))
+def printWarnMessage(mes): terminal.print_warning(ts(mes))
+def printYellowMessage(mes): terminal.print_warning(ts(mes))
 def printDebugMessage(debug_mode, mes): 
-    if debug_mode == True: colors_class.print(f"[RM] [DEBUG]: {ts(mes)}", 226)
+    if debug_mode == True: terminal.print_warning(f"[RM] [DEBUG]: {ts(mes)}")
 def isYes(text): return text.lower() in {"y", "yes", "true", "t"}
 def isNo(text): return text.lower() in {"n", "no", "false", "f"}
 def isRequestClose(text): return text.lower() in {"exit", "exit()"}
@@ -165,23 +173,62 @@ def makedirs(a): os.makedirs(a,exist_ok=True)
 pip_class = PyKits.pip()
 requests = PyKits.request(throw_exceptions=False)
 plist_class = PyKits.plist()
-colors_class = PyKits.Colors()
+terminal = PyKits.Terminal()
 
-# Install Python Packages
-try:
-    psutil = pip_class.importModule("psutil")
-    if main_os == "Darwin": Quartz, posix_ipc = pip_class.importModules(["Quartz", "posix_ipc"]); CGWindowListCopyWindowInfo = Quartz.CGWindowListCopyWindowInfo; kCGWindowListOptionOnScreenOnly = Quartz.kCGWindowListOptionOnScreenOnly
-    elif main_os == "Windows": win32gui, win32process, win32con, win32crypt, win32api = pip_class.importModules(["win32gui", "win32process", "win32con", "win32crypt", "win32api"])
-except Exception as e:
-    printWarnMessage("--- Installing Python Modules ---")
-    pip_class.debug = True
-    pkg_list = ["psutil"]
-    if main_os == "Darwin": pkg_list.extend(["posix-ipc", "pyobjc-core", "pyobjc-framework-Quartz"])
-    elif main_os == "Windows": pkg_list.extend(["pywin32"])
-    pip_class.install(pkg_list)
-    psutil = pip_class.importModule("psutil")
-    if main_os == "Darwin": Quartz, posix_ipc = pip_class.importModules(["Quartz", "posix_ipc"]); CGWindowListCopyWindowInfo = Quartz.CGWindowListCopyWindowInfo; kCGWindowListOptionOnScreenOnly = Quartz.kCGWindowListOptionOnScreenOnly
-    elif main_os == "Windows": win32gui, win32process, win32con, win32crypt, win32api = pip_class.importModules(["win32gui", "win32process", "win32con", "win32crypt", "win32api"])
+# Lazy Python Packages
+_psutil_mod: typing.Any = None
+_quartz_cg: typing.Any = None
+_win32_mods: typing.Dict[str, typing.Any] = {}
+def _getPsutil():
+    global _psutil_mod
+    if _psutil_mod is not None: return _psutil_mod
+    try: import psutil as _m  # type: ignore
+    except Exception:
+        printWarnMessage("--- Installing Python Modules ---")
+        pip_class.debug = True
+        pip_class.install(["psutil"])
+        import psutil as _m  # type: ignore
+    _psutil_mod = _m
+    return _psutil_mod
+def _getQuartzCG():
+    global _quartz_cg
+    if _quartz_cg is not None: return _quartz_cg
+    try: import Quartz as _q  # type: ignore
+    except Exception:
+        printWarnMessage("--- Installing Python Modules ---")
+        pip_class.debug = True
+        pip_class.install(["pyobjc-core", "pyobjc-framework-Quartz"])
+        import Quartz as _q  # type: ignore
+    _quartz_cg = (_q.CGWindowListCopyWindowInfo, _q.kCGWindowListOptionOnScreenOnly)
+    return _quartz_cg
+def _getWin32Module(name: str):
+    mod = _win32_mods.get(name)
+    if mod is not None: return mod
+    def _import_win32():
+        if name == "win32gui": import win32gui as _m; return _m  # type: ignore
+        elif name == "win32process": import win32process as _m; return _m  # type: ignore
+        elif name == "win32con": import win32con as _m; return _m  # type: ignore
+        elif name == "win32crypt": import win32crypt as _m; return _m  # type: ignore
+        elif name == "win32api": import win32api as _m; return _m  # type: ignore
+        raise ImportError(name)
+    try: mod = _import_win32()
+    except Exception:
+        printWarnMessage("--- Installing Python Modules ---")
+        pip_class.debug = True
+        pip_class.install(["pywin32"])
+        mod = _import_win32()
+    _win32_mods[name] = mod
+    return mod
+def __getattr__(name: str):
+    if name == "psutil": return _getPsutil()
+    elif name == "Quartz":
+        _getQuartzCG()
+        import Quartz as _q  # type: ignore
+        return _q
+    elif name == "CGWindowListCopyWindowInfo": return _getQuartzCG()[0]
+    elif name == "kCGWindowListOptionOnScreenOnly": return _getQuartzCG()[1]
+    elif name in ("win32gui", "win32process", "win32con", "win32crypt", "win32api"): return _getWin32Module(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # Roblox Handling Variables
 roblox_player_event_names = [
@@ -274,6 +321,7 @@ roblox_studio_event_names = [
     "onRobloxSaved",
     "onNewStudioLaunching",
     "onStudioInstallerLaunched",
+    "onStudioLoginSuccess",
     "onWatchdogReconnection",
     "onWatchdogCheckReconnect"
 ]
@@ -460,44 +508,60 @@ disconnect_code_list = {
     "773": "Teleport failed. Attempted to teleport to a place that is restricted.",
     "774": "Teleport failed. The server is currently unavailable."
 }
+roblox_player_event_names_set = frozenset(roblox_player_event_names)
+roblox_studio_event_names_set = frozenset(roblox_studio_event_names)
 
 # Roblox Handling Classes
 class WatchdogLineResponse():
-    code: int=None
-    data: typing.Any=None
-    def __init__(self, code: int, data: typing.Any): self.code = code; self.data = data
-    class EndRoblox(): code=0; data=None
-    class EndWatchdog(): code=1; data=None
-    class ReconnectWatchdog(): code=2; data=None
-    class NormalResponse(): code=3; data=None
-    class ReconnectOrCloseWatchdog(): code=4; data=None
+    __slots__ = ("code", "data")
+    code: typing.Optional[int]
+    data: typing.Any
+    def __init__(self, code: typing.Optional[int]=None, data: typing.Any=None): self.code = code; self.data = data
+    class EndRoblox():
+        __slots__ = ()
+        code=0; data=None
+    class EndWatchdog():
+        __slots__ = ()
+        code=1; data=None
+    class ReconnectWatchdog():
+        __slots__ = ()
+        code=2; data=None
+    class NormalResponse():
+        __slots__ = ()
+        code=3; data=None
+    class ReconnectOrCloseWatchdog():
+        __slots__ = ()
+        code=4; data=None
+_RESP_NORMAL = WatchdogLineResponse.NormalResponse()
+_RESP_RECONNECT = WatchdogLineResponse.ReconnectWatchdog()
+_RESP_RECONNECT_OR_CLOSE = WatchdogLineResponse.ReconnectOrCloseWatchdog()
 class InvalidRobloxHandlerException(Exception):
     def __init__(self): super().__init__("Please make sure you're providing the RobloxManager.Handler class!")
 class RobloxInstance():
-    REGEX_JOIN_GAME = re.compile(r"'([a-f0-9-]+)' place (\d+) at (\d+(?:\.\d+\.\d+\.\d+)?)")
-    REGEX_TEAM_CREATE = re.compile(r"([a-f0-9-]+) place (\d+) at \((\d+\.\d+\.\d+\.\d+)\):(\d+)")
-    REGEX_SAVE_CHANNEL = re.compile(r"\[FLog::Output\] Saved channel '(?P<channel>[^']*)' to '(?P<name>[^']*)' for baseUrl '(?P<baseUrl>[^']*)'")
-    REGEX_CLOUD_PLUGINS = re.compile(r'\[([\d,\s]+)\]')
-    REGEX_UDMUX = re.compile(r"UDMUX Address = (?P<udmux_address>[^\s]+), Port = (?P<udmux_port>[^\s]+) \| RCC Server Address = (?P<rcc_address>[^\s]+), Port = (?P<rcc_port>[^\s]+)")
-    REGEX_CONNECTING = re.compile(r"Connecting to (?P<udmux_address>[^\s]+):(?P<udmux_port>[^\s]+)")
-    REGEX_REDUNDANT_FLAG = re.compile(r"Redundant Flag ID:\s+([\w\d_]+)")
-    REGEX_OPEN_PLACE_ID = re.compile(r"identifier\s*=\s*(.+?)\)")
-    REGEX_OPEN_PLACE_FALLBACK = re.compile(r"(?:[a-zA-Z]:\\|\/)(?:[^\/\\\n]+[\/\\])*[^\/\\\n]+")
-    REGEX_HTTP_RESPONSE = re.compile(
+    REGEX_JOIN_GAME = _LazyRegex(r"'([a-f0-9-]+)' place (\d+) at (\d+(?:\.\d+\.\d+\.\d+)?)")
+    REGEX_TEAM_CREATE = _LazyRegex(r"([a-f0-9-]+) place (\d+) at \((\d+\.\d+\.\d+\.\d+)\):(\d+)")
+    REGEX_SAVE_CHANNEL = _LazyRegex(r"\[FLog::Output\] Saved channel '(?P<channel>[^']*)' to '(?P<name>[^']*)' for baseUrl '(?P<baseUrl>[^']*)'")
+    REGEX_CLOUD_PLUGINS = _LazyRegex(r'\[([\d,\s]+)\]')
+    REGEX_UDMUX = _LazyRegex(r"UDMUX Address = (?P<udmux_address>[^\s]+), Port = (?P<udmux_port>[^\s]+) \| RCC Server Address = (?P<rcc_address>[^\s]+), Port = (?P<rcc_port>[^\s]+)")
+    REGEX_CONNECTING = _LazyRegex(r"Connecting to (?P<udmux_address>[^\s]+):(?P<udmux_port>[^\s]+)")
+    REGEX_REDUNDANT_FLAG = _LazyRegex(r"Redundant Flag ID:\s+([\w\d_]+)")
+    REGEX_OPEN_PLACE_ID = _LazyRegex(r"identifier\s*=\s*(.+?)\)")
+    REGEX_OPEN_PLACE_FALLBACK = _LazyRegex(r"(?:[a-zA-Z]:\\|\/)(?:[^\/\\\n]+[\/\\])*[^\/\\\n]+")
+    REGEX_HTTP_RESPONSE = _LazyRegex(
         r'(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z),(?P<elapsed_time>\d+\.\d+),(?P<unknown>\w+),'
         r'(?P<unknown2>\d+)\s*\[(?P<log_level>[^\]]+)\]\s*(?P<http_response>HttpResponse\(#\d+ 0x[\da-fA-F]+\))\s*'
         r'time:(?P<response_time>\d+\.\d+)ms\s*\(net:(?P<net_time>\d+\.\d+)ms\s*callback:(?P<callback_time>\d+\.\d+)ms\s*'
         r'timeInRetryQueue:(?P<retry_queue_time>\d+\.\d+)ms\)\s*error:(?P<error_code>\d+)\s*message:(?P<error_message>[^\s]+):\s*'
         r'(?P<error_details>.+)\s*ip:\s*external:(?P<external_ip>\d+)\s*numberOfTimesRetried:(?P<retries>\d+)'
     )
-    REGEX_DNS_RESOLVE = re.compile(r'DnsResolve\s+url:\s*\{\s*"(https://[^"]+)"\s*\}')
-    REGEX_BETA_FEATURE = re.compile(r"beta feature id (\w+)")
-    REGEX_CHANNEL = re.compile(r"\[FLog::ClientRunInfo\] The channel is (?P<channel>[^\s]+)")
-    REGEX_AUDIO_DEVICE = re.compile(r"\[FLog::Audio\] InputDevice (?P<device_index>\d+): (?P<device_name>[^()]+)\(\{(?P<device_id>[0-9a-fA-F-]+)\}\) (?P<connections>\d+/\d+/\d+)")
-    REGEX_PLUGIN_LOADING = re.compile(r"plugin '([\w\d_]+)'\s+in datamodel (\w+)")
-    REGEX_SIGNALR_ERROR = re.compile(r"\[DFLog::SignalRCoreError\] ID: (?P<id_number>[^']*) Disconnected - Websocket error: (?P<error_message_1>[^']*) - err: (?P<error_message_2>[^']*)")
-    REGEX_SERVER_ID = re.compile(r'serverId:\s*(\d{1,3}(?:\.\d{1,3}){3})\|(\d+)')
-    __slots__ = ("main_handler", "pid", "debug_mode", "allow_other_logs", "created_mutex", "await_log_creation", "one_threaded", "daemon", "clean_logs", "__events__", "log_file", "watchdog_started", "ended_process", "disconnect_cooldown", "end_tracking", "connected_to_game", "validating_disconnect", "loading_existing_logs", "roblox_starter_launched", "is_studio", "await_log_creation_attempts", "audio_focused", "_watchdog_thread", "_await_roblox_closing_thread")
+    REGEX_DNS_RESOLVE = _LazyRegex(r'DnsResolve\s+url:\s*\{\s*"(https://[^"]+)"\s*\}')
+    REGEX_BETA_FEATURE = _LazyRegex(r"beta feature id (\w+)")
+    REGEX_CHANNEL = _LazyRegex(r"\[FLog::ClientRunInfo\] The channel is (?P<channel>[^\s]+)")
+    REGEX_AUDIO_DEVICE = _LazyRegex(r"\[FLog::Audio\] InputDevice (?P<device_index>\d+): (?P<device_name>[^()]+)\(\{(?P<device_id>[0-9a-fA-F-]+)\}\) (?P<connections>\d+/\d+/\d+)")
+    REGEX_PLUGIN_LOADING = _LazyRegex(r"plugin '([\w\d_]+)'\s+in datamodel (\w+)")
+    REGEX_SIGNALR_ERROR = _LazyRegex(r"\[DFLog::SignalRCoreError\] ID: (?P<id_number>[^']*) Disconnected - Websocket error: (?P<error_message_1>[^']*) - err: (?P<error_message_2>[^']*)")
+    REGEX_SERVER_ID = _LazyRegex(r'serverId:\s*(\d{1,3}(?:\.\d{1,3}){3})\|(\d+)')
+    __slots__ = ("main_handler", "pid", "debug_mode", "allow_other_logs", "created_mutex", "await_log_creation", "one_threaded", "daemon", "clean_logs", "__events__", "log_file", "watchdog_started", "ended_process", "disconnect_cooldown", "end_tracking", "connected_to_game", "validating_disconnect", "loading_existing_logs", "roblox_starter_launched", "is_studio", "await_log_creation_attempts", "audio_focused", "_watchdog_thread", "_await_roblox_closing_thread", "_has_catchall", "_has_audio_dev", "_has_player_nontag", "_has_other_log")
 
     def __init__(self, main_handler, pid: str="", log_file: str="", debug_mode: bool=False, allow_other_logs: bool=False, await_log_creation: bool=False, created_mutex: bool=False, studio: bool=False, one_threaded: bool=True, daemon: bool=False, start_watchdog: bool=True, clean_logs: bool=False):
         if not isinstance(main_handler, Handler): raise InvalidRobloxHandlerException()
@@ -511,7 +575,7 @@ class RobloxInstance():
         self.one_threaded = bool(one_threaded)
         self.daemon = bool(daemon)
         self.clean_logs = bool(clean_logs)
-        self.__events__ = []
+        self.__events__ = defaultdict(list)
         self.log_file = log_file if log_file and os.path.exists(log_file) else ""
         self.watchdog_started = False
         self.ended_process = False
@@ -525,71 +589,92 @@ class RobloxInstance():
         self.await_log_creation_attempts = 0
         self._watchdog_thread = None
         self._await_roblox_closing_thread = None
+        self._has_catchall = False
+        self._has_audio_dev = False
+        self._has_player_nontag = False
+        self._has_other_log = False
         if start_watchdog: self.startActivityTracking()
+    def _updateListenerFlags(self):
+        ev = self.__events__
+        self._has_catchall = bool(ev.get("onRobloxLog"))
+        self._has_other_log = bool(ev.get("onOtherRobloxLog"))
+        self._has_audio_dev = bool(ev.get("onRobloxAudioDeviceStopRecording") or ev.get("onRobloxAudioDeviceStartRecording") or ev.get("onRobloxVoiceChatMute") or ev.get("onRobloxVoiceChatUnmute"))
+        self._has_player_nontag = bool(ev.get("onGameLoadingNormal") or ev.get("onGameLoadingPrivate") or ev.get("onGameLoadingReserved") or ev.get("onGameLoadingParty") or ev.get("onGameTeleport") or ev.get("onGameJoinInfo") or ev.get("onRobloxVoiceChatLeft") or ev.get("onRobloxVoiceChatStart") or ev.get("onGameTeleportFailed") or ev.get("onRobloxTerminateInstance"))
     def awaitRobloxClosing(self):
-        while True:
-            time.sleep(1)
-            if not self.pid: self.ended_process = True; break
-            if (self.main_handler.getIfRobloxIsOpen(studio=self.is_studio, pid=self.pid) == False) or self.end_tracking == True or (self.ended_process == True): self.ended_process = True; break
-    def setRobloxEventCallback(self, eventName: robloxInstanceTotalLiteralEventNames, eventCallback: typing.Callable[[typing.Any], None]):
-        if callable(eventCallback):
-            if eventName in self.getAvailableEventNames():
-                for i in self.__events__:
-                    if i and i["name"] == eventName: self.__events__.remove(i)
-                self.__events__.append({"name": eventName, "callback": eventCallback})
-                if self.watchdog_started == False: self.startActivityTracking()
-    def addRobloxEventCallback(self, eventName: robloxInstanceTotalLiteralEventNames, eventCallback: typing.Callable[[typing.Any], None]):
-        if callable(eventCallback):
-            if eventName in self.getAvailableEventNames():
-                self.__events__.append({"name": eventName, "callback": eventCallback})
-                if self.watchdog_started == False: self.startActivityTracking()
-    def getWindowsOpened(self) -> "list[RobloxWindow]":
-        if self.pid and not (self.pid == "") and self.pid.isdigit():
+        if not self.pid or not str(self.pid).isdigit():
+            self.ended_process = True
+            return
+        psutil_mod = _getPsutil()
+        try: proc = psutil_mod.Process(int(self.pid))
+        except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, ValueError):
+            self.ended_process = True
+            return
+        while not self.end_tracking and not self.ended_process:
             try:
-                if main_os == "Windows":
-                    system_windows = []
-                    def callback(hwnd, _):
-                        if win32gui.IsWindowVisible(hwnd):
-                            _, window_pid = win32process.GetWindowThreadProcessId(hwnd)
-                            if window_pid == int(self.pid): system_windows.append(hwnd)
-                    win32gui.EnumWindows(callback, None)
-                    roblox_windows_classes = []
-                    for i in system_windows: roblox_windows_classes.append(RobloxWindow(self.pid, i, self.main_handler))
-                    return roblox_windows_classes
-                elif main_os == "Darwin":
-                    system_windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0)
-                    app_windows = [win for win in system_windows if win.get("kCGWindowOwnerPID") == int(self.pid)]
-                    new_set_of_system_windows = []
-                    for win in app_windows:
-                        if win and win.get("kCGWindowOwnerPID"): new_set_of_system_windows.append(win)
-                    roblox_windows_classes = []
-                    for i in new_set_of_system_windows: roblox_windows_classes.append(RobloxWindow(self.pid, i, self.main_handler))
-                    return roblox_windows_classes
-                else: return []
-            except Exception as e: return []
-        else: return []
+                proc.wait(timeout=1.0)
+                self.ended_process = True
+                break
+            except psutil_mod.TimeoutExpired: continue
+            except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, psutil_mod.ZombieProcess):
+                self.ended_process = True
+                break
+        self.ended_process = True
+    def _getValidEventSet(self): return roblox_studio_event_names_set if self.is_studio else roblox_player_event_names_set
+    def setRobloxEventCallback(self, eventName: robloxInstanceTotalLiteralEventNames, eventCallback: typing.Callable[[typing.Any], None]):
+        if not callable(eventCallback) or eventName not in self._getValidEventSet(): return
+        self.__events__[eventName] = [eventCallback]
+        self._updateListenerFlags()
+        if not self.watchdog_started: self.startActivityTracking()
+    def addRobloxEventCallback(self, eventName: robloxInstanceTotalLiteralEventNames, eventCallback: typing.Callable[[typing.Any], None]):
+        if not callable(eventCallback) or eventName not in self._getValidEventSet(): return
+        self.__events__[eventName].append(eventCallback)
+        self._updateListenerFlags()
+        if not self.watchdog_started: self.startActivityTracking()
+    def getWindowsOpened(self) -> typing.List["RobloxWindow"]:
+        if not self.pid or not self.pid.isdigit(): return []
+        pid_int = int(self.pid)
+        try:
+            if main_os == "Windows":
+                w_gui = _getWin32Module("win32gui")
+                w_proc = _getWin32Module("win32process")
+                system_windows = []
+                def callback(hwnd, _):
+                    if w_gui.IsWindowVisible(hwnd):
+                        _, window_pid = w_proc.GetWindowThreadProcessId(hwnd)
+                        if window_pid == pid_int: system_windows.append(hwnd)
+                w_gui.EnumWindows(callback, None)
+                return [RobloxWindow(self.pid, hwnd, self.main_handler) for hwnd in system_windows]
+            elif main_os == "Darwin":
+                copy_fn, opt_screen = _getQuartzCG()
+                system_windows = copy_fn(opt_screen, 0)
+                return [
+                    RobloxWindow(self.pid, win, self.main_handler)
+                    for win in system_windows
+                    if win and win.get("kCGWindowOwnerPID") == pid_int
+                ]
+        except Exception: pass
+        return []
     def clearRobloxEventCallbacks(self, eventName: robloxInstanceTotalLiteralEventNames=""):
-        if eventName == "": self.__events__ = []
-        else:
-            for i in self.__events__:
-                if i and i["name"] == eventName: self.__events__.remove(i)
+        if not eventName: self.__events__.clear()
+        else: self.__events__.pop(eventName, None)
+        self._updateListenerFlags()
     def endInstance(self): self.main_handler.endRoblox(pid=self.pid, studio=self.is_studio)
     def parseGameTicket(self, line: str) -> dict:
         url_start = line.find("URL: ") + 5
         body_start = line.find("BODY: ")
-        if body_start == -1: body_start = line.find("Body: ")   
+        if body_start == -1: body_start = line.find("Body: ")
         url = line[url_start:body_start].strip()
         body_json_str = line[body_start + 6:].strip()
         try: body = json.loads(body_json_str)
         except json.JSONDecodeError: body = None
         return {"url": url, "data": body}
     def parseTeleportTicket(self, ticket: str):
-        suffixes = ['}', '"}', '""}', ':""}']
-        for suffix in suffixes:
+        import urllib.parse
+        try: base_cleaned = urllib.parse.unquote(ticket).replace(" ", "").replace("\n", "")
+        except Exception: return None
+        for suffix in ('', '}', '"}', '""}', ':""}'):
             try:
-                decoded = urllib.parse.unquote(ticket) + suffix
-                cleaned = decoded.replace(" ", "").replace("\n", "")
-                ticket_json = json.loads(cleaned)
+                ticket_json = json.loads(base_cleaned + suffix)
                 if ticket_json:
                     return {
                         "placeId": ticket_json.get("PlaceId"),
@@ -606,11 +691,12 @@ class RobloxInstance():
     def parseUgcExperienceController(self, json_obj: typing.Dict[str, typing.Any]):
         ticket_url = json_obj.get("joinScriptUrl")
         if ticket_url:
+            import urllib.parse
             parsed_url = urllib.parse.urlparse(ticket_url)
             query_params = urllib.parse.parse_qs(parsed_url.query)
             ticket = query_params.get("ticket", [None])[0]
             if ticket:
-                ticket = ticket.split(',"MatchmakingDecisionId"')[0]
+                ticket = ticket.split(',"MatchmakingDecisionId"', 1)[0]
                 extracted = self.parseTeleportTicket(ticket)
                 if extracted: return extracted
         return {
@@ -619,390 +705,543 @@ class RobloxInstance():
             "username": None, "userId": None, "displayName": None,
             "universeId": None, "isTeleport": None, "followUserId": None
         }
-    def newestFile(self, path: str):
-        files = os.listdir(path)
-        paths = []
-        for basename in files:
-            if self.is_studio == False and "Player" in basename: paths.append(os.path.join(path, basename))
-            elif self.is_studio == True and "Studio" in basename: paths.append(os.path.join(path, basename))
-        if len(paths) > 0: return max(paths, key=os.path.getctime)
-    def getAvailableEventNames(self):
-        if self.is_studio == True: return roblox_studio_event_names
-        else: return roblox_player_event_names
-    def fileCreatedRecently(self, file_path: str):
+    def _newestFileWithCtime(self, path: str):
+        target = "Studio" if self.is_studio else "Player"
+        best_path = None
+        best_ctime = -1.0
         try:
-            creation_time = os.path.getctime(file_path)
-            current_time = time.time()
-            if (current_time - creation_time) <= 10: return True
-            else: return False
-        except: return False
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    if not entry.is_file(): continue
+                    if target not in entry.name: continue
+                    ct = entry.stat().st_ctime
+                    if ct > best_ctime:
+                        best_ctime = ct
+                        best_path = entry.path
+            if best_path: return best_path, best_ctime
+        except OSError: pass
+        return None, -1.0
+    def newestFile(self, path: str): return self._newestFileWithCtime(path)[0]
+    def getAvailableEventNames(self): return roblox_studio_event_names if self.is_studio else roblox_player_event_names
+    def fileCreatedRecently(self, file_path: str):
+        try: return (time.time() - os.path.getctime(file_path)) <= 10
+        except OSError: return False
     def getLatestLogFile(self, log_creation_awaiting: bool=False):
-        if log_creation_awaiting == False: self.await_log_creation_attempts = 0
-        logs_path = None
+        if not log_creation_awaiting: self.await_log_creation_attempts = 0
         if main_os == "Darwin": logs_path = os.path.join(user_folder, "Library", "Logs", "Roblox")
         elif main_os == "Windows": logs_path = os.path.join(windows_dir, "logs")
-        else: logs_path = os.path.join(os.path.expanduser("~"), "Roblox", "logs")
+        else: logs_path = os.path.join(getUserFolder(), "Roblox", "logs")
         makedirs(logs_path)
-        main_log = self.newestFile(logs_path)
-        if not main_log: time.sleep(0.5); return self.getLatestLogFile(log_creation_awaiting=True)
-        if not main_log.endswith(".log"): time.sleep(0.5); return self.getLatestLogFile(log_creation_awaiting=True)
+        rm_log_json = os.path.join(logs_path, "RMLogFiles.json")
+        cached_rm_stat = None
         logs_attached = []
-        if os.path.exists(os.path.join(logs_path, "RMLogFiles.json")):
-            with open(os.path.join(logs_path, "RMLogFiles.json"), "r", encoding="utf-8") as f: logs_attached = json.load(f)
-        if self.await_log_creation == True:
+        logs_attached_set = set()
+        while True:
+            main_log, main_ctime = self._newestFileWithCtime(logs_path)
+            if not main_log or not main_log.endswith(".log"):
+                time.sleep(0.5)
+                continue
+            if not self.await_log_creation:
+                printDebugMessage(self.debug_mode, f"Successfully found log file. Returning with: {main_log}")
+                return main_log
+            try:
+                st = os.stat(rm_log_json)
+                sig = (st.st_mtime, st.st_size)
+                if sig != cached_rm_stat:
+                    with open(rm_log_json, "r", encoding="utf-8") as f: logs_attached = json.load(f)
+                    logs_attached_set = set(logs_attached)
+                    cached_rm_stat = sig
+            except FileNotFoundError:
+                if cached_rm_stat is not None:
+                    logs_attached = []
+                    logs_attached_set = set()
+                    cached_rm_stat = None
+            except Exception:
+                logs_attached = []
+                logs_attached_set = set()
+                cached_rm_stat = None
             if self.await_log_creation_attempts < 30:
-                if self.fileCreatedRecently(main_log):
-                    if main_log in logs_attached:
+                if main_ctime >= 0.0 and (time.time() - main_ctime) <= 10:
+                    if main_log in logs_attached_set:
                         time.sleep(0.5)
                         self.await_log_creation_attempts += 1
                         printDebugMessage(self.debug_mode, f"Log file is already used in an another Roblox Instance ({self.await_log_creation_attempts}/30)")
-                        return self.getLatestLogFile(log_creation_awaiting=True)
-                    else:
-                        logs_attached.append(main_log)
-                        with open(os.path.join(logs_path, "RMLogFiles.json"), "w", encoding="utf-8") as f: json.dump(logs_attached, f, indent=4)
-                        printDebugMessage(self.debug_mode, f"Successfully found log file ({self.await_log_creation_attempts}/30). Returning with: {main_log}")
-                        return main_log
+                        continue
+                    logs_attached.append(main_log)
+                    with open(rm_log_json, "w", encoding="utf-8") as f: json.dump(logs_attached, f, indent=4)
+                    printDebugMessage(self.debug_mode, f"Successfully found log file ({self.await_log_creation_attempts}/30). Returning with: {main_log}")
+                    return main_log
                 else:
                     time.sleep(0.5)
                     self.await_log_creation_attempts += 1
                     printDebugMessage(self.debug_mode, f"Awaiting Log Creation ({self.await_log_creation_attempts}/30)")
-                    return self.getLatestLogFile(log_creation_awaiting=True)
+                    continue
             else:
-                logs_attached.append(main_log)
-                with open(os.path.join(logs_path, "RMLogFiles.json"), "w", encoding="utf-8") as f: json.dump(logs_attached, f, indent=4)
+                if main_log not in logs_attached_set:
+                    logs_attached.append(main_log)
+                    with open(rm_log_json, "w", encoding="utf-8") as f: json.dump(logs_attached, f, indent=4)
                 printDebugMessage(self.debug_mode, f"Unable to find a new file within 15 seconds ({self.await_log_creation_attempts}/30). Returning with: {main_log}")
                 return main_log
-        else:
-            printDebugMessage(self.debug_mode, f"Successfully found log file. Returning with: {main_log}")
-            return main_log
-    def cleanLogs(self, log_file: str=None):
+    def cleanLogs(self, log_file: typing.Optional[str]=None):
         if log_file is None: log_file = self.log_file
-        printDebugMessage(self.debug_mode, f"Cleaning logs from session..")
-        with open(log_file, "r", encoding="utf-8", errors="ignore") as file: lines = file.readlines()
-        with open(log_file, "w", encoding="utf-8", errors="ignore") as write_file:
-            end_lines = []
+        if not log_file: return
+        printDebugMessage(self.debug_mode, "Cleaning logs from session..")
+        tmp_path = log_file + ".tmp"
+        try:
             current_log = ""
-            for line in lines:
-                should_remove = False
-                f_index = line.find("[F")
-                if f_index != -1:
-                    filtered_line = line[f_index:]
-                    if filtered_line == current_log or "[FLog::WndProcessCheck]" in line or "Calling mi_collect" in line or "[FLog::FMOD] FMOD API error" in line: should_remove = True
-                    else: current_log = filtered_line
-                if should_remove == False: end_lines.append(line)
-            write_file.writelines(end_lines)
+            with open(log_file, "r", encoding="utf-8", errors="ignore") as src, open(tmp_path, "w", encoding="utf-8", errors="ignore") as dst:
+                for line in src:
+                    f_index = line.find("[F")
+                    if f_index != -1:
+                        filtered_line = line[f_index:]
+                        if (filtered_line == current_log or
+                            "[FLog::WndProcessCheck]" in filtered_line or
+                            "Calling mi_collect" in filtered_line or
+                            "[FLog::FMOD] FMOD API error" in filtered_line):
+                            continue
+                        current_log = filtered_line
+                    dst.write(line)
+            try: os.replace(tmp_path, log_file)
+            except OSError:
+                with open(tmp_path, "r", encoding="utf-8", errors="ignore") as rf, open(log_file, "w", encoding="utf-8", errors="ignore") as wf: wf.write(rf.read())
+                if os.path.exists(tmp_path): os.remove(tmp_path)
+        except Exception as e:
+            if os.path.exists(tmp_path):
+                try: os.remove(tmp_path)
+                except OSError: pass
+            printDebugMessage(self.debug_mode, f"Failed to clean logs: {e}")
     def handleLogEvent(self, event: "WatchdogLineResponse"):
         if event:
-            if event.code == 0:
+            code = event.code
+            if code == 0:
                 if self.clean_logs: pip_class.startThread(func=self.cleanLogs)
                 return True
-            elif event.code == 1:
+            elif code == 1:
                 self.ended_process = True
-            elif event.code == 2:
+            elif code == 2:
                 self.watchdog_started = False
                 self.log_file = ""
                 self.submitEvent("onWatchdogReconnection", None, isLine=False)
                 self.startActivityTracking()
-            elif event.code == 4:
+            elif code == 4:
                 found_log = self.log_file
                 self.watchdog_started = False
                 self.log_file = ""
                 self.submitEvent("onWatchdogCheckReconnect", None, isLine=False)
-                main_log = ""
-                if self.log_file == "":
-                    main_log = self.getLatestLogFile()
-                    self.log_file = main_log
-                else: main_log = self.log_file
+                main_log = self.getLatestLogFile() if not self.log_file else self.log_file
+                self.log_file = main_log
                 if found_log != main_log: self.startActivityTracking()
         return False
     def handleLogLine(self, line: str=""):
-        if "[FLog::Output] LoadClientSettingsFromLocal" in line: self.submitEvent("onLoadedFFlags", data=line, isLine=True)
-        elif "[FLog::Output] ! Joining game" in line:
-            match = self.REGEX_JOIN_GAME.search(line)
-            if match:
-                data = {"jobId": match.group(1), "placeId": match.group(2), "ip": match.group(3)}
-                event = "onPlayTestStart" if self.is_studio else "onGameStart"
-                self.submitEvent(event, data, isLine=False)
-                if not self.is_studio: self.connected_to_game = True
-        elif "[FLog::CreatorOutput] [BloxstrapRPC]" in line:
-            json_str = line.split('[BloxstrapRPC] ')[-1].strip()
-            try: self.submitEvent("onBloxstrapSDK", json.loads(json_str), isLine=False)
-            except json.JSONDecodeError as e:
-                if self.is_studio: printDebugMessage(self.debug_mode, str(e))
-        elif "[FLog::Output] Saved channel" in line:
-            match = self.REGEX_SAVE_CHANNEL.search(line)
-            if match:
-                data = match.groupdict()
-                if data["channel"] in ("production", ""): data["channel"] = "LIVE"
-                self.submitEvent("onSaveRobloxChannel", data, isLine=False)
-                self.submitEvent("onUserLogin", None, isLine=False)
-        elif "[FLog::Network] UDMUX Address = " in line:
-            match = self.REGEX_UDMUX.search(line)
-            if match:
-                data = match.groupdict()
-                payload = {
-                    "connected_address": data.get("udmux_address"),
-                    "connected_port": int(data.get("udmux_port")),
-                    "connected_rcc_address": data.get("rcc_address"),
-                    "connected_rcc_port": int(data.get("rcc_port"))
-                }
-                self.submitEvent("onGameUDMUXLoaded", payload, isLine=False)
-                if self.is_studio: self.submitEvent("onGameJoined", {"ip": payload["connected_address"], "port": payload["connected_port"]}, isLine=False)
-        elif "[FLog::ClientRunInfo] The channel is " in line:
+        ev = self.__events__
+        is_studio = self.is_studio
+        want_all = self.debug_mode or self._has_catchall
+
+        # O(1) tag extraction
+        tag = ""
+        lb = line.find("[")
+        if lb != -1:
+            rb = line.find("]", lb + 1)
+            if rb != -1:
+                tag = line[lb + 1:rb]
+                if not (tag.startswith("FLog::") or tag.startswith("DFLog::") or tag == "telemetryLog"):
+                    f_idx = line.find("[FLog::", rb + 1)
+                    d_idx = line.find("[DFLog::", rb + 1)
+                    t_idx = line.find("[telemetryLog]", rb + 1)
+                    alt = -1
+                    for cand in (f_idx, d_idx, t_idx):
+                        if cand != -1 and (alt == -1 or cand < alt): alt = cand
+                    if alt != -1:
+                        alt_rb = line.find("]", alt + 1)
+                        if alt_rb != -1: tag = line[alt + 1:alt_rb]
+
+        # Tier 1: Most frequent high-priority tagged categories
+        if tag == "FLog::Output":
+            if "LoadClientSettingsFromLocal" in line: self.submitEvent("onLoadedFFlags", data=line, isLine=True)
+            elif "! Joining game" in line:
+                match = self.REGEX_JOIN_GAME.search(line)
+                if match:
+                    data = {"jobId": match.group(1), "placeId": match.group(2), "ip": match.group(3)}
+                    self.submitEvent("onPlayTestStart" if is_studio else "onGameStart", data, isLine=False)
+                    if not is_studio: self.connected_to_game = True
+            elif "Saved channel" in line:
+                match = self.REGEX_SAVE_CHANNEL.search(line)
+                if match:
+                    data = match.groupdict()
+                    if data["channel"] in ("production", ""): data["channel"] = "LIVE"
+                    self.submitEvent("onSaveRobloxChannel", data, isLine=False)
+                    self.submitEvent("onUserLogin", None, isLine=False)
+            elif "About to exit the application, doing cleanup." in line:
+                if not self.roblox_starter_launched:
+                    self.submitEvent("onRobloxExit", data=line)
+                    self.submitEvent("onRobloxSharedLogLaunch", data=line)
+                    return _RESP_RECONNECT_OR_CLOSE
+                else: self.submitEvent("onRobloxLauncherDestroyed", data=line)
+            elif is_studio:
+                if "Web returned cloud plugins:" in line:
+                    if want_all or ev.get("onCloudPlugins"):
+                        match = self.REGEX_CLOUD_PLUGINS.search(line)
+                        if match: self.submitEvent("onCloudPlugins", list(map(int, match.group(1).split(','))), isLine=False)
+                elif "UpdateUtils::requestInstallerUpdate - Launching Installer for update:" in line: self.submitEvent("onStudioInstallerLaunched", data=line, isLine=True)
+                elif "Connecting to " in line:
+                    if want_all or ev.get("onGameUDMUXLoaded") or ev.get("onGameJoined"):
+                        match = self.REGEX_CONNECTING.search(line)
+                        if match:
+                            data = match.groupdict()
+                            addr = data.get("udmux_address")
+                            port = int(data.get("udmux_port"))
+                            if addr != "127.0.0.1":
+                                self.submitEvent("onGameUDMUXLoaded", {"connected_address": addr, "connected_port": port}, isLine=False)
+                                self.submitEvent("onGameJoined", {"ip": addr, "port": port}, isLine=False)
+                elif "Calling mi_collect" not in line:
+                    if want_all or ev.get("onRobloxOutput"): self.submitEvent("onRobloxOutput", line.rpartition('[FLog::Output] ')[2].strip(), isLine=False)
+            elif "Calling mi_collect" not in line:
+                if want_all or ev.get("onRobloxOutput"): self.submitEvent("onRobloxOutput", line.rpartition('[FLog::Output] ')[2].strip(), isLine=False)
+            return _RESP_NORMAL
+        elif tag in ("FLog::CreatorOutput", "FLog::CreatorError", "FLog::CreatorWarning"):
+            if tag == "FLog::CreatorOutput":
+                if "[BloxstrapRPC]" in line:
+                    if want_all or ev.get("onBloxstrapSDK"):
+                        json_str = line.rpartition('[BloxstrapRPC] ')[2].strip()
+                        try: self.submitEvent("onBloxstrapSDK", json.loads(json_str), isLine=False)
+                        except json.JSONDecodeError as e:
+                            if is_studio: printDebugMessage(self.debug_mode, str(e))
+                elif want_all or ev.get("onGameLog"): self.submitEvent("onGameLog", line.rpartition('[FLog::CreatorOutput] ')[2].strip(), isLine=False)
+            elif tag == "FLog::CreatorError":
+                if want_all or ev.get("onGameError"): self.submitEvent("onGameError", line.rpartition('[FLog::CreatorError] ')[2].strip(), isLine=False)
+            elif tag == "FLog::CreatorWarning":
+                if want_all or ev.get("onGameWarning"): self.submitEvent("onGameWarning", line.rpartition('[FLog::CreatorWarning] ')[2].strip(), isLine=False)
+            return _RESP_NORMAL
+        elif tag == "FLog::Network":
+            if "UDMUX Address = " in line:
+                if want_all or ev.get("onGameUDMUXLoaded") or (is_studio and ev.get("onGameJoined")):
+                    match = self.REGEX_UDMUX.search(line)
+                    if match:
+                        data = match.groupdict()
+                        payload = {
+                            "connected_address": data.get("udmux_address"),
+                            "connected_port": int(data.get("udmux_port")),
+                            "connected_rcc_address": data.get("rcc_address"),
+                            "connected_rcc_port": int(data.get("rcc_port"))
+                        }
+                        self.submitEvent("onGameUDMUXLoaded", payload, isLine=False)
+                        if is_studio: self.submitEvent("onGameJoined", {"ip": payload["connected_address"], "port": payload["connected_port"]}, isLine=False)
+            elif is_studio and "Client:Disconnect" in line:
+                if not self.disconnect_cooldown:
+                    self.disconnect_cooldown = True
+                    pip_class.delayedThread(func=lambda: setattr(self, 'disconnect_cooldown', False), time=3)
+                    self.submitEvent("onPlayTestDisconnected", None, isLine=False)
+            elif not is_studio:
+                if "serverId:" in line:
+                    if want_all or ev.get("onGameJoined"):
+                        match = self.REGEX_SERVER_ID.search(line)
+                        payload = {"ip": match.group(1), "port": int(match.group(2))} if match else {"ip": "127.0.0.1", "port": 443}
+                        self.submitEvent("onGameJoined", payload, isLine=False)
+                elif "Sending disconnect with reason" in line or "Time to disconnect replication data:" in line:
+                    code = "285" if "Time to disconnect replication data:" in line else line.rpartition(': ')[2].strip()
+                    if code.isdigit():
+                        main_code = int(code)
+                        if not self.disconnect_cooldown:
+                            self.disconnect_cooldown = True
+                            pip_class.delayedThread(func=lambda: setattr(self, 'disconnect_cooldown', False), time=3)
+                            code_message = disconnect_code_list.get(str(main_code), "Unknown")
+                            self.submitEvent("onGameDisconnected", {"code": main_code, "message": code_message}, isLine=False)
+                            self.connected_to_game = False
+                            self.validating_disconnect = True
+            return _RESP_NORMAL
+
+        # Tier 2: Audio device substring check (before Error/Warning fallback)
+        if (want_all or self._has_audio_dev or self._has_other_log or not tag or tag in ("FLog::Error", "FLog::Warning")) and "RobloxAudioDevice::" in line:
+            if "StopRecording" in line: self.submitEvent("onRobloxAudioDeviceStopRecording", data=line, isLine=True)
+            elif "StartRecording" in line: self.submitEvent("onRobloxAudioDeviceStartRecording", data=line, isLine=True)
+            elif not is_studio:
+                if "SetMicrophoneMute true" in line: self.submitEvent("onRobloxVoiceChatMute", data=line, isLine=True)
+                elif "SetMicrophoneMute false" in line: self.submitEvent("onRobloxVoiceChatUnmute", data=line, isLine=True)
+            return _RESP_NORMAL
+
+        # Tier 3 & 4 & 5: Shared tags + Crash
+        if tag == "FLog::ClientRunInfo" and "[FLog::ClientRunInfo] The channel is " in line:
             match = self.REGEX_CHANNEL.search(line)
             if match:
                 channel = match.group("channel")
                 self.submitEvent("onRobloxChannel", {"channel": "LIVE" if channel == "production" else channel}, isLine=False)
                 self.roblox_starter_launched = True
-        elif "[FLog::Audio] InputDevice" in line:
-            match = self.REGEX_AUDIO_DEVICE.search(line)
-            if match:
-                data = match.groupdict()
-                self.submitEvent("onGameAudioDeviceAvailable", {
-                    "device_name": data.get("device_name"), "device_uuid": data.get("device_id"),
-                    "device_index": int(data.get("device_index")), "connection_divisons": data.get("connections")
-                }, isLine=False)
-        elif "[DFLog::HttpTraceError] HttpResponse(" in line:
-            match = self.REGEX_HTTP_RESPONSE.match(line)
-            if match:
-                data = match.groupdict()
-                try:
-                    url = self.REGEX_DNS_RESOLVE.search(data.get("error_details")).group(1)
-                    self.submitEvent("onHttpResponse", {
-                        "numberOfTimesRetried": data.get("numberOfTimesRetried"), "url": url,
-                        "error_code": data.get("error_code"), "callback_time": data.get("callback_time"),
-                        "response_time": data.get("response_time"), "http_response": data.get("http_response")
+            return _RESP_NORMAL
+        elif tag == "FLog::Audio" and "[FLog::Audio] InputDevice" in line:
+            if want_all or ev.get("onGameAudioDeviceAvailable"):
+                match = self.REGEX_AUDIO_DEVICE.search(line)
+                if match:
+                    data = match.groupdict()
+                    self.submitEvent("onGameAudioDeviceAvailable", {
+                        "device_name": data.get("device_name"), "device_uuid": data.get("device_id"),
+                        "device_index": int(data.get("device_index")), "connection_divisons": data.get("connections")
                     }, isLine=False)
-                except AttributeError: self.submitEvent("onHttpResponse", data=line, isLine=True)
-            else: self.submitEvent("onHttpResponse", data=line, isLine=True)
-        elif "RobloxAudioDevice::StopRecording" in line: self.submitEvent("onRobloxAudioDeviceStopRecording", data=line, isLine=True)     
-        elif "RobloxAudioDevice::StartRecording" in line: self.submitEvent("onRobloxAudioDeviceStartRecording", data=line, isLine=True)
-        elif "[FLog::WindowsLuaApp] Application did receive notification, type(DID_LOG_IN" in line: self.submitEvent("onUserLogin", None, isLine=False)
-        elif "RBXCRASH:" in line or "[FLog::CrashReportLog] Terminated" in line:
+            return _RESP_NORMAL
+        elif tag == "DFLog::HttpTraceError" and "[DFLog::HttpTraceError] HttpResponse(" in line:
+            if want_all or ev.get("onHttpResponse"):
+                match = self.REGEX_HTTP_RESPONSE.match(line)
+                if match:
+                    data = match.groupdict()
+                    dns_match = self.REGEX_DNS_RESOLVE.search(data.get("error_details") or "")
+                    if dns_match:
+                        self.submitEvent("onHttpResponse", {
+                            "numberOfTimesRetried": data.get("retries"), "url": dns_match.group(1),
+                            "error_code": data.get("error_code"), "callback_time": data.get("callback_time"),
+                            "response_time": data.get("response_time"), "http_response": data.get("http_response")
+                        }, isLine=False)
+                    else: self.submitEvent("onHttpResponse", data=line, isLine=True)
+                else: self.submitEvent("onHttpResponse", data=line, isLine=True)
+            return _RESP_NORMAL
+        elif tag == "FLog::WindowsLuaApp" and "[FLog::WindowsLuaApp] Application did receive notification, type(DID_LOG_IN" in line:
+            self.submitEvent("onUserLogin", None, isLine=False)
+            return _RESP_NORMAL
+        elif (tag == "FLog::CrashReportLog" and "[FLog::CrashReportLog] Terminated" in line) or "RBXCRASH:" in line:
             self.submitEvent("onRobloxCrash", data=line, isLine=True)
-            if not self.is_studio: self.connected_to_game = False
-        elif "[telemetryLog]" in line:
-            if self.is_studio and "TaskNames: " in line and "OpenPlaceSuccess" in line:
+            if not is_studio: self.connected_to_game = False
+            return _RESP_NORMAL
+        elif tag == "telemetryLog":
+            if is_studio and "TaskNames: " in line and "OpenPlaceSuccess" in line:
                 self.submitEvent("onGameLoaded", data=line, isLine=True)
                 self.connected_to_game = True
-            else:
-                log_content = line.split('[telemetryLog] ')[-1].strip()
-                self.submitEvent("onTelemetryLog", data=log_content, isLine=False)
-        elif "[FLog::Output] About to exit the application, doing cleanup." in line or "[FLog::RobloxStarter] RobloxStarter destroyed" in line:
+            elif want_all or ev.get("onTelemetryLog"):
+                self.submitEvent("onTelemetryLog", data=line.rpartition('[telemetryLog] ')[2].strip(), isLine=False)
+            return _RESP_NORMAL
+        elif tag == "FLog::RobloxStarter" and "[FLog::RobloxStarter] RobloxStarter destroyed" in line:
             if not self.roblox_starter_launched:
                 self.submitEvent("onRobloxExit", data=line)
                 self.submitEvent("onRobloxSharedLogLaunch", data=line)
-                return WatchdogLineResponse.ReconnectOrCloseWatchdog()
+                return _RESP_RECONNECT_OR_CLOSE
             else: self.submitEvent("onRobloxLauncherDestroyed", data=line)
-        elif "[FLog::CreatorOutput]" in line: self.submitEvent("onGameLog", line.split('[FLog::CreatorOutput] ')[-1].strip(), isLine=False)
-        elif "[FLog::CreatorError]" in line: self.submitEvent("onGameError", line.split('[FLog::CreatorError] ')[-1].strip(), isLine=False)
-        elif "[FLog::CreatorWarning]" in line: self.submitEvent("onGameWarning", line.split('[FLog::CreatorWarning] ')[-1].strip(), isLine=False)
-        elif self.is_studio:
-            if "[FLog::TeamCreateJoinPayload] Joining game" in line:
-                match = self.REGEX_TEAM_CREATE.search(line)
-                if match: self.submitEvent("onJoiningTeam", {"jobId": match.group(1), "placeId": match.group(2), "ip": match.group(3), "port": match.group(4)}, isLine=False)
-            elif "[FLog::Output] Web returned cloud plugins:" in line:
-                match = self.REGEX_CLOUD_PLUGINS.search(line)
-                if match: self.submitEvent("onCloudPlugins", list(map(int, match.group(1).split(','))), isLine=False)
-            elif "[FLog::Output] UpdateUtils::requestInstallerUpdate - Launching Installer for update:" in line: self.submitEvent("onStudioInstallerLaunched", data=line, isLine=True)   
-            elif "[FLog::Output] Connecting to " in line:
-                match = self.REGEX_CONNECTING.search(line)
-                if match:
-                    data = match.groupdict()
-                    payload = {"connected_address": data.get("udmux_address"), "connected_port": int(data.get("udmux_port"))}
-                    if payload["connected_address"] != "127.0.0.1":
-                        self.submitEvent("onGameUDMUXLoaded", payload, isLine=False)
-                        self.submitEvent("onGameJoined", {"ip": payload["connected_address"], "port": payload["connected_port"]}, isLine=False)
-            elif "[FLog::Error] Redundant Flag ID:" in line:
-                match = self.REGEX_REDUNDANT_FLAG.search(line)
-                if match: self.submitEvent("onExpiredFlag", {"flag_id": match.group(1)}, isLine=False)
-            elif "[FLog::StudioKeyEvents] open place" in line:
-                match = self.REGEX_OPEN_PLACE_ID.search(line)
-                if match: self.submitEvent("onOpeningGame", {"place_identifier": match.group(1)}, isLine=False)
-                else:
-                    match = self.REGEX_OPEN_PLACE_FALLBACK.findall(line)
-                    if match: self.submitEvent("onOpeningGame", {"place_identifier": match[0]}, isLine=False)
-            elif "[FLog::BetaFeatures] Applying settings for beta feature id" in line:
-                match = self.REGEX_BETA_FEATURE.search(line)
-                if match: self.submitEvent("onApplyingFeature", {"feature_id": match.group(1)}, isLine=False)
-            elif "[FLog::PluginLoadingEnhanced] Running plugin" in line:
-                match = self.REGEX_PLUGIN_LOADING.search(line)
-                if match: self.submitEvent("onPluginLoading", {"plugin_id": match.group(1), "datamodel": match.group(2)}, isLine=False)
-            elif "[FLog::PluginLoadingEnhanced] Unloading plugin" in line:
-                match = self.REGEX_PLUGIN_LOADING.search(line)
-                if match: self.submitEvent("onPluginUnloading", {"plugin_id": match.group(1), "datamodel": match.group(2)}, isLine=False)
-            elif "[FLog::RobloxIDEDoc] RobloxIDEDoc::doClose" in line:
+            return _RESP_NORMAL
+
+        # Tier 6: Mode-specific tags
+        if is_studio:
+            if tag == "FLog::StudioKeyEvents":
+                if "open place" in line:
+                    if want_all or ev.get("onOpeningGame"):
+                        match = self.REGEX_OPEN_PLACE_ID.search(line)
+                        if match: self.submitEvent("onOpeningGame", {"place_identifier": match.group(1)}, isLine=False)
+                        else:
+                            match = self.REGEX_OPEN_PLACE_FALLBACK.findall(line)
+                            if match: self.submitEvent("onOpeningGame", {"place_identifier": match[0]}, isLine=False)
+                elif "starting Qt main event loop" in line: self.submitEvent("onRobloxAppStart", data=line, isLine=True)
+                elif "login [end][success]" in line: self.submitEvent("onStudioLoginSuccess", data=line, isLine=True)
+                elif "launching new studio instance" in line: self.submitEvent("onNewStudioLaunching", data=line, isLine=True)
+                elif "team create connect (connection accepted)" in line: self.submitEvent("onTeamCreateConnect", data=line, isLine=True)
+                elif "team create disconnect" in line: self.submitEvent("onTeamCreateDisconnect", data=line, isLine=True)
+            elif tag == "FLog::PluginLoadingEnhanced":
+                if "Running plugin" in line:
+                    if want_all or ev.get("onPluginLoading"):
+                        match = self.REGEX_PLUGIN_LOADING.search(line)
+                        if match: self.submitEvent("onPluginLoading", {"plugin_id": match.group(1), "datamodel": match.group(2)}, isLine=False)
+                elif "Unloading plugin" in line:
+                    if want_all or ev.get("onPluginUnloading"):
+                        match = self.REGEX_PLUGIN_LOADING.search(line)
+                        if match: self.submitEvent("onPluginUnloading", {"plugin_id": match.group(1), "datamodel": match.group(2)}, isLine=False)
+            elif tag == "FLog::StudioTimingLog":
+                if "======== Studio Publish Place Times =======" in line: self.submitEvent("onRobloxPublishing", data=line, isLine=True)
+                elif "======== Studio Save To Cloud Times =======" in line: self.submitEvent("onRobloxSaved", data=line, isLine=True)
+            elif tag == "FLog::TeamCreateJoinPayload" and "[FLog::TeamCreateJoinPayload] Joining game" in line:
+                if want_all or ev.get("onJoiningTeam"):
+                    match = self.REGEX_TEAM_CREATE.search(line)
+                    if match: self.submitEvent("onJoiningTeam", {"jobId": match.group(1), "placeId": match.group(2), "ip": match.group(3), "port": match.group(4)}, isLine=False)
+            elif tag == "FLog::Error" and "[FLog::Error] Redundant Flag ID:" in line:
+                if want_all or ev.get("onExpiredFlag"):
+                    match = self.REGEX_REDUNDANT_FLAG.search(line)
+                    if match: self.submitEvent("onExpiredFlag", {"flag_id": match.group(1)}, isLine=False)
+            elif tag == "FLog::BetaFeatures" and "[FLog::BetaFeatures] Applying settings for beta feature id" in line:
+                if want_all or ev.get("onApplyingFeature"):
+                    match = self.REGEX_BETA_FEATURE.search(line)
+                    if match: self.submitEvent("onApplyingFeature", {"feature_id": match.group(1)}, isLine=False)
+            elif tag == "FLog::RobloxIDEDoc" and "[FLog::RobloxIDEDoc] RobloxIDEDoc::doClose" in line:
                 self.submitEvent("onClosingGame", data=line, isLine=True)
                 self.connected_to_game = False
-            elif "[FLog::TeamCreateManager] Disconnected due to Lost connection" in line:
+            elif tag == "FLog::TeamCreateManager" and "[FLog::TeamCreateManager] Disconnected due to Lost connection" in line:
                 self.submitEvent("onLostConnection", data=line, isLine=True)
                 self.connected_to_game = False
-            elif "[FLog::StudioKeyEvents] starting Qt main event loop" in line: self.submitEvent("onRobloxAppStart", data=line, isLine=True)
-            elif "[FLog::StudioKeyEvents] login [end][success]" in line: self.submitEvent("onStudioLoginSuccess", data=line, isLine=True)
-            elif "[FLog::StudioKeyEvents] launching new studio instance" in line: self.submitEvent("onNewStudioLaunching", data=line, isLine=True)
-            elif "[FLog::StudioKeyEvents] team create connect (connection accepted)" in line: self.submitEvent("onTeamCreateConnect", data=line, isLine=True)
-            elif "[FLog::StudioKeyEvents] team create disconnect" in line: self.submitEvent("onTeamCreateDisconnect", data=line, isLine=True)
-            elif "[FLog::StudioTimingLog] ======== Studio Publish Place Times =======" in line: self.submitEvent("onRobloxPublishing", data=line, isLine=True)
-            elif "[FLog::StudioTimingLog] ======== Studio Save To Cloud Times =======" in line: self.submitEvent("onRobloxSaved", data=line, isLine=True)
-            elif "[FLog::Network] Client:Disconnect" in line:
-                if not self.disconnect_cooldown:
-                    self.disconnect_cooldown = True
-                    pip_class.delayedThread(func=lambda: setattr(self, 'disconnect_cooldown', False), time=3)
-                    self.submitEvent("onPlayTestDisconnected", None, isLine=False)
-            elif "[FLog::Output]" in line and "Calling mi_collect" not in line: self.submitEvent("onRobloxOutput", line.split('[FLog::Output] ')[-1].strip(), isLine=False)
-            elif "[FLog::Error]" in line and "Redundant Flag ID:" not in line: self.submitEvent("onRobloxError", line.split('[FLog::Error] ')[-1].strip(), isLine=False)
-            elif "[FLog::Warning]" in line and "WebLogin authentication" not in line and "fetch flag exception" not in line: self.submitEvent("onRobloxWarning", line.split('[FLog::Warning] ')[-1].strip(), isLine=False)
-            else: self.submitEvent("onOtherRobloxLog", data=line, isLine=True)
+            elif tag == "FLog::Error" or "[FLog::Error]" in line:
+                if want_all or ev.get("onRobloxError"): self.submitEvent("onRobloxError", line.rpartition('[FLog::Error] ')[2].strip(), isLine=False)
+            elif (tag == "FLog::Warning" or "[FLog::Warning]" in line) and "WebLogin authentication" not in line and "fetch flag exception" not in line:
+                if want_all or ev.get("onRobloxWarning"): self.submitEvent("onRobloxWarning", line.rpartition('[FLog::Warning] ')[2].strip(), isLine=False)
+            elif want_all or self._has_other_log: self.submitEvent("onOtherRobloxLog", data=line, isLine=True)
         else:
-            if "GameJoinUtil::initiateTeleportToPlace" in line:
-                res = self.parseGameTicket(line)
-                if res: self.submitEvent("onGameLoadingNormal", res, isLine=False)
-            elif "GameJoinUtil::joinGamePostPrivateServer" in line:
-                res = self.parseGameTicket(line)
-                if res: self.submitEvent("onGameLoadingPrivate", res, isLine=False)
-            elif "GameJoinUtil::initiateTeleportToReservedServer" in line:
-                res = self.parseGameTicket(line)
-                if res: self.submitEvent("onGameLoadingReserved", res, isLine=False)
-            elif '"partyId":' in line:
+            check_nontag = want_all or self._has_player_nontag or self._has_other_log or (tag in ("FLog::Error", "FLog::Warning") and bool(ev.get("onRobloxError") or ev.get("onRobloxWarning") or ev.get("onRobloxAppLoginFailed")))
+            if check_nontag and "GameJoinUtil::" in line:
+                if "initiateTeleportToPlace" in line:
+                    res = self.parseGameTicket(line)
+                    if res: self.submitEvent("onGameLoadingNormal", res, isLine=False)
+                elif "joinGamePostPrivateServer" in line:
+                    res = self.parseGameTicket(line)
+                    if res: self.submitEvent("onGameLoadingPrivate", res, isLine=False)
+                elif "initiateTeleportToReservedServer" in line:
+                    res = self.parseGameTicket(line)
+                    if res: self.submitEvent("onGameLoadingReserved", res, isLine=False)
+            elif tag == "FLog::SingleSurfaceApp":
+                if "destroyLuaApp: (stage:LuaApp) blocking:true." in line:
+                    if not self.validating_disconnect and not self.audio_focused: return _RESP_RECONNECT
+                    self.validating_disconnect = False
+                elif "initializeWithAppStarter" in line: self.submitEvent("onRobloxAppStart", data=line, isLine=True)
+                elif "launchUGCGameInternal" in line: self.submitEvent("onGameLoading", data=line, isLine=True)
+                elif "leaveUGCGameInternal" in line: self.submitEvent("onGameLeaving", data=line, isLine=True)
+            elif check_nontag and '"partyId":' in line:
                 res = self.parseGameTicket(line)
                 if res: self.submitEvent("onGameLoadingParty", res, isLine=False)
-            elif "[FLog::UgcExperienceController] UgcExperienceController: doTeleport: joinScriptUrl" in line or '"jobId":' in line:
-                try: json.loads(line)
+            elif tag == "FLog::UgcExperienceController" and "[FLog::UgcExperienceController] UgcExperienceController: doTeleport: joinScriptUrl" in line:
+                if want_all or ev.get("onGameTeleport"):
+                    ticket_url = line.partition("joinScriptUrl")[2].strip()
+                    data = self.parseUgcExperienceController({"joinScriptUrl": ticket_url})
+                    self.submitEvent("onGameTeleport", data, isLine=False)
+            elif check_nontag and '"jobId":' in line:
+                brace_idx = line.find("{")
+                json_str = line[brace_idx:] if brace_idx != -1 else line
+                json_obj = None
+                try: json_obj = json.loads(json_str)
                 except ValueError:
-                    json_str = line + '"}' if line.endswith('"') else line
-                    cleaned = json_str.replace(" ", "").replace("\n", "")
-                    try:
-                        json_obj = json.loads(cleaned)
-                        data = self.parseUgcExperienceController(json_obj)
-                        evt = "onGameTeleport" if "joinScriptUrl" in line else "onGameJoinInfo"
-                        self.submitEvent(evt, data, isLine=False)
+                    candidate = json_str + '"}' if json_str.endswith('"') else json_str
+                    cleaned = candidate.replace(" ", "").replace("\n", "")
+                    try: json_obj = json.loads(cleaned)
                     except ValueError: pass
-            elif "[DFLog::SignalRCoreError] ID: " in line and "Disconnected - Websocket error: Failed ws recv" in line:
-                match = self.REGEX_SIGNALR_ERROR.search(line)
-                if match and match.group("id_number").isdigit():
-                    self.submitEvent("onWebSocketFailing", {
-                        "id": int(match.group("id_number")),
-                        "err_message_1": match.group("error_message_1"), "err_message_2": match.group("error_message_2")
-                    }, isLine=False)
-            elif "[FLog::Network] serverId:" in line:
-                match = self.REGEX_SERVER_ID.search(line)
-                payload = {"ip": match.group(1), "port": int(match.group(2))} if match else {"ip": "127.0.0.1", "port": 443}
-                self.submitEvent("onGameJoined", payload, isLine=False)
-            elif "[FLog::Network] Sending disconnect with reason" in line:
-                code = line.split(': ')[-1].strip()
-                if code.isdigit():
-                    main_code = int(code)
-                    if not self.disconnect_cooldown:
-                        self.disconnect_cooldown = True
-                        pip_class.delayedThread(func=lambda: setattr(self, 'disconnect_cooldown', False), time=3)
-                        code_message = disconnect_code_list.get(str(main_code), "Unknown")
-                        self.submitEvent("onGameDisconnected", {"code": main_code, "message": code_message}, isLine=False)
-                        self.connected_to_game = False
-                        self.validating_disconnect = True
-            elif "[FLog::SingleSurfaceApp] destroyLuaApp: (stage:LuaApp) blocking:true." in line:
-                if not self.validating_disconnect and not self.audio_focused: return WatchdogLineResponse.ReconnectWatchdog()
-                self.validating_disconnect = False   
-            elif "RobloxAudioDevice::SetMicrophoneMute true" in line: self.submitEvent("onRobloxVoiceChatMute", data=line, isLine=True)
-            elif "RobloxAudioDevice::SetMicrophoneMute false" in line: self.submitEvent("onRobloxVoiceChatUnmute", data=line, isLine=True)
-            elif "VoiceChatSession::leave" in line and "leaveRequested:1" in line: self.submitEvent("onRobloxVoiceChatLeft", data=line, isLine=True)
-            elif "VoiceChatSession::publishStart - JoinProfiling" in line: self.submitEvent("onRobloxVoiceChatStart", data=line, isLine=True)
-            elif "raiseTeleportInitFailedEvent" in line: self.submitEvent("onGameTeleportFailed", data=line, isLine=True)
-            elif "[FLog::UpdateController] Update check thread: updateRequired FALSE" in line: self.submitEvent("onRobloxPassedUpdate", data=line, isLine=True)
-            elif "[FLog::SingleSurfaceApp] initializeWithAppStarter" in line: self.submitEvent("onRobloxAppStart", data=line, isLine=True)
-            elif "[FLog::SingleSurfaceApp] launchUGCGameInternal" in line: self.submitEvent("onGameLoading", data=line, isLine=True)
-            elif "[FLog::SingleSurfaceApp] leaveUGCGameInternal" in line: self.submitEvent("onGameLeaving", data=line, isLine=True)
-            elif "Roblox::terminateWaiter" in line: self.submitEvent("onRobloxTerminateInstance", data=line, isLine=True)
-            elif "[FLog::AudioFocusManager] AudioFocusManager::AudioFocusManager() constructor" in line: self.audio_focused = True
-            elif "[FLog::Warning] WebLogin authentication is failed" in line or "[FLog::Warning] (RobloxPlayerAppDelegate) WebLogin authentication failure" in line or "[FLog::Error] fetch flag exception:" in line: self.submitEvent("onRobloxAppLoginFailed", data=line, isLine=True)
-            elif "[FLog::Output]" in line and "Calling mi_collect" not in line: self.submitEvent("onRobloxOutput", line.split('[FLog::Output] ')[-1].strip(), isLine=False)
-            elif "[FLog::Error]" in line and "Redundant Flag ID:" not in line: self.submitEvent("onRobloxError", line.split('[FLog::Error] ')[-1].strip(), isLine=False)
-            elif "[FLog::Warning]" in line and "WebLogin authentication" not in line and "fetch flag exception" not in line: self.submitEvent("onRobloxWarning", line.split('[FLog::Warning] ')[-1].strip(), isLine=False)
-            else: self.submitEvent("onOtherRobloxLog", data=line, isLine=True)     
-        return WatchdogLineResponse.NormalResponse()
+                if isinstance(json_obj, dict):
+                    data = self.parseUgcExperienceController(json_obj)
+                    evt = "onGameTeleport" if "joinScriptUrl" in json_obj else "onGameJoinInfo"
+                    self.submitEvent(evt, data, isLine=False)
+            elif tag == "DFLog::SignalRCoreError" and "[DFLog::SignalRCoreError] ID: " in line and "Disconnected - Websocket error: Failed ws recv" in line:
+                if want_all or ev.get("onWebSocketFailing"):
+                    match = self.REGEX_SIGNALR_ERROR.search(line)
+                    if match and match.group("id_number").isdigit():
+                        self.submitEvent("onWebSocketFailing", {
+                            "id": int(match.group("id_number")),
+                            "err_message_1": match.group("error_message_1"), "err_message_2": match.group("error_message_2")
+                        }, isLine=False)
+            elif check_nontag and "VoiceChatSession::" in line:
+                if "leave" in line and "leaveRequested:1" in line: self.submitEvent("onRobloxVoiceChatLeft", data=line, isLine=True)
+                elif "publishStart - JoinProfiling" in line: self.submitEvent("onRobloxVoiceChatStart", data=line, isLine=True)
+            elif check_nontag and "raiseTeleportInitFailedEvent" in line: self.submitEvent("onGameTeleportFailed", data=line, isLine=True)
+            elif tag == "FLog::UpdateController" and "[FLog::UpdateController] Update check thread: updateRequired FALSE" in line:
+                self.submitEvent("onRobloxPassedUpdate", data=line, isLine=True)
+            elif check_nontag and "Roblox::terminateWaiter" in line: self.submitEvent("onRobloxTerminateInstance", data=line, isLine=True)
+            elif tag == "FLog::AudioFocusManager" and "[FLog::AudioFocusManager] AudioFocusManager::AudioFocusManager() constructor" in line:
+                self.audio_focused = True
+            elif "[FLog::Warning] WebLogin authentication is failed" in line or "[FLog::Warning] (RobloxPlayerAppDelegate) WebLogin authentication failure" in line or "[FLog::Error] fetch flag exception:" in line:
+                self.submitEvent("onRobloxAppLoginFailed", data=line, isLine=True)
+            elif (tag == "FLog::Error" or "[FLog::Error]" in line) and "Redundant Flag ID:" not in line:
+                if want_all or ev.get("onRobloxError"): self.submitEvent("onRobloxError", line.rpartition('[FLog::Error] ')[2].strip(), isLine=False)
+            elif tag == "FLog::Warning" or "[FLog::Warning]" in line:
+                if want_all or ev.get("onRobloxWarning"): self.submitEvent("onRobloxWarning", line.rpartition('[FLog::Warning] ')[2].strip(), isLine=False)
+            elif want_all or self._has_other_log: self.submitEvent("onOtherRobloxLog", data=line, isLine=True)
+        return _RESP_NORMAL
     def submitEvent(self, eventName: str="onUnknownEvent", data: typing.Any=None, isLine: bool=True):
-        if not (eventName == "onRobloxLog"): 
-            self.submitEvent(eventName="onRobloxLog", data={"eventName": eventName, "data": data, "isLine": isLine}, isLine=False)
-            if isLine == True:
-                if not (eventName == "onOtherRobloxLog" and self.allow_other_logs == False): printDebugMessage(self.debug_mode, f'Event triggered: {eventName}, Line: {data}')
-            else:
-                if self.debug_mode == True: 
+        if eventName != "onRobloxLog":
+            if self._has_catchall: self.submitEvent(eventName="onRobloxLog", data={"eventName": eventName, "data": data, "isLine": isLine}, isLine=False)
+            if self.debug_mode:
+                if isLine:
+                    if not (eventName == "onOtherRobloxLog" and not self.allow_other_logs): printDebugMessage(True, f'Event triggered: {eventName}, Line: {data}')
+                else:
                     if isinstance(data, str) and (data.startswith("Settings Date timestamp is") or data.startswith("Settings Date header was")):
-                        if self.allow_other_logs == True: printDebugMessage(True, f'Event triggered: {eventName}, Data: {data}')
+                        if self.allow_other_logs: printDebugMessage(True, f'Event triggered: {eventName}, Data: {data}')
                     else: printDebugMessage(True, f'Event triggered: {eventName}, Data: {data}')
-        for i in self.__events__:
-            if i and callable(i.get("callback")) and i.get("name") == eventName: 
-                if self.one_threaded == True:
-                    try: i.get("callback")(data)
+        callbacks = self.__events__.get(eventName)
+        if callbacks:
+            for cb in callbacks:
+                if self.one_threaded:
+                    try: cb(data)
                     except Exception as e: printErrorMessage(e)
-                else: pip_class.startThread(i.get("callback"), self.daemon, data)
+                else: pip_class.startThread(cb, self.daemon, data)
+    @staticmethod
+    def _getCutoffIso(now_ts: float) -> str:
+        cutoff_ts = now_ts - 60
+        ms = int((cutoff_ts % 1.0) * 1000)
+        return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(cutoff_ts)) + f".{ms:03d}"
+    @staticmethod
+    def _findLogCutoffOffset(file_path: str, cutoff_iso: str) -> int:
+        try: size = os.path.getsize(file_path)
+        except OSError: return 0
+        if size <= 262144: return 0
+        cutoff_bytes = cutoff_iso.encode("ascii")
+        lo = 0
+        hi = size
+        with open(file_path, "rb") as bf:
+            while lo < hi:
+                mid = (lo + hi) // 2
+                bf.seek(mid)
+                if mid > 0: bf.readline()
+                line_start = bf.tell()
+                if line_start >= hi:
+                    hi = mid
+                    continue
+                found_ts = None
+                for _ in range(8):
+                    raw = bf.readline()
+                    if not raw: break
+                    if len(raw) >= 25 and raw[10] == 84 and raw[23] == 90 and raw[24] == 44:
+                        found_ts = raw[:23]
+                        break
+                if found_ts is None: hi = mid
+                elif found_ts <= cutoff_bytes: lo = bf.tell()
+                else: hi = mid
+        return lo
     def startActivityTracking(self):
-        if self.watchdog_started == False:
+        if not self.watchdog_started:
             self.watchdog_started = True
             def watchDog():
                 time.sleep(0.5)
-                if main_os == "Darwin" or main_os == "Windows":
-                    main_log = ""
-                    passed_lines = []
-                    if self.log_file == "":
-                        main_log = self.getLatestLogFile()
-                        self.log_file = main_log
-                    else: main_log = self.log_file
+                if main_os in ("Darwin", "Windows"):
+                    if not self.log_file:
+                        self.log_file = self.getLatestLogFile()
+                    main_log = self.log_file
+                    cutoff_iso = self._getCutoffIso(time.time())
+                    start_offset = self._findLogCutoffOffset(main_log, cutoff_iso)
                     with open(main_log, "r", encoding="utf-8", errors="ignore") as file:
+                        if start_offset > 0: file.seek(start_offset)
                         self.loading_existing_logs = True
-                        while True:
-                            line = file.readline()
-                            if not line:
-                                if self.clean_logs: pip_class.startThread(func=self.cleanLogs)
-                                break
-                            if self.ended_process == True:
+                        for line in file:
+                            if self.ended_process:
                                 self.submitEvent(eventName="onRobloxExit", data=line)
                                 return
-                            if not (line in passed_lines):
-                                timestamp_str = line.split(",")
-                                if len(timestamp_str) > 0:
-                                    timestamp_str = timestamp_str[0]
-                                    if re.match(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", timestamp_str):
-                                        try:
-                                            timestamp = datetime.datetime.strptime(timestamp_str, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc)
-                                            current_time = datetime.datetime.now(datetime.timezone.utc)
-                                            if timestamp:
-                                                age_in_seconds = int(current_time.timestamp() - timestamp.timestamp())
-                                                if age_in_seconds < 60:
-                                                    res = self.handleLogLine(line)
-                                                    if self.handleLogEvent(res): break
-                                        except Exception as e:
-                                            printDebugMessage(self.debug_mode, f"Unable to read log: {str(e)}")
-                                else:
+                            if len(line) >= 25 and line[24] == "," and line[10] == 'T' and line[23] == 'Z':
+                                if line[:23] > cutoff_iso:
                                     res = self.handleLogLine(line)
                                     if self.handleLogEvent(res): break
+                            else:
+                                res = self.handleLogLine(line)
+                                if self.handleLogEvent(res): break
+                        if self.clean_logs and not self.ended_process: pip_class.startThread(func=self.cleanLogs)
                         self.loading_existing_logs = False
                         file.seek(0, os.SEEK_END)
+                        idle_sleep = 0.01
+                        partial = ""
                         while True:
                             try:
-                                line = file.readline()
-                                if self.ended_process == True:
-                                    self.submitEvent(eventName="onRobloxExit", data=line)
+                                if self.ended_process:
+                                    self.submitEvent(eventName="onRobloxExit", data="")
                                     if self.clean_logs: pip_class.startThread(func=self.cleanLogs)
                                     break
-                                if not line: time.sleep(0.01); continue
-                                if not (line in passed_lines):
-                                    timestamp_str = line.split(",")
-                                    if len(timestamp_str) > 0:
-                                        timestamp_str = timestamp_str[0]
-                                        if re.match(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", timestamp_str):
-                                            timestamp = datetime.datetime.strptime(timestamp_str, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc)
-                                            current_time = datetime.datetime.now(datetime.timezone.utc)
-                                            if timestamp:
-                                                res = self.handleLogLine(line)
-                                                if self.handleLogEvent(res): break
-                                        else:
-                                            res = self.handleLogLine(line)
-                                            if self.handleLogEvent(res): break
-                                    else:
-                                        res = self.handleLogLine(line)
-                                        if self.handleLogEvent(res): break
-                            except Exception as e:
-                                time.sleep(0.5)      
+                                chunk = file.read(65536)
+                                if not chunk:
+                                    time.sleep(idle_sleep)
+                                    if idle_sleep < 0.1: idle_sleep = min(0.1, idle_sleep + 0.015)
+                                    continue
+                                idle_sleep = 0.01
+                                if partial:
+                                    chunk = partial + chunk
+                                    partial = ""
+                                if chunk.endswith("\n"): lines = chunk.splitlines(True)
+                                else:
+                                    lines = chunk.splitlines(True)
+                                    partial = lines.pop() if lines else ""
+                                stopped = False
+                                for line in lines:
+                                    if self.ended_process:
+                                        self.submitEvent(eventName="onRobloxExit", data=line)
+                                        if self.clean_logs: pip_class.startThread(func=self.cleanLogs)
+                                        stopped = True
+                                        break
+                                    res = self.handleLogLine(line)
+                                    if self.handleLogEvent(res):
+                                        stopped = True
+                                        break
+                                if stopped: break
+                            except Exception: time.sleep(0.5)
             self._watchdog_thread = pip_class.startThread(func=watchDog, daemon=self.daemon)
             self._await_roblox_closing_thread = pip_class.startThread(func=self.awaitRobloxClosing, daemon=self.daemon)
     def requestThreadClosing(self): 
@@ -1011,46 +1250,52 @@ class RobloxInstance():
         if self._watchdog_thread and self._watchdog_thread.is_alive(): self._watchdog_thread.join(timeout=1)
         if self._await_roblox_closing_thread and self._await_roblox_closing_thread.is_alive(): self._await_roblox_closing_thread.join(timeout=1)
 class RobloxWindow():
-    pid = None
-    system_handler = None
-    main_handler = None
-    def __init__(self, pid: str, system_handler: str, main_handler):
+    __slots__ = ("pid", "system_handler", "main_handler")
+    def __init__(self, pid: str, system_handler: typing.Any, main_handler):
         self.pid = pid
         self.system_handler = system_handler
         self.main_handler: Handler = main_handler
     def focusWindow(self):
-        if main_os == "Windows": win32gui.SetFocus(self.system_handler)
-        elif main_os == "Darwin": subprocess.run(["osascript", "-e", f'tell application "System Events" to set frontmost of (every process whose unix id is {self.pid}) to true'])
+        if main_os == "Windows": _getWin32Module("win32gui").SetFocus(self.system_handler)
+        elif main_os == "Darwin":
+            import subprocess
+            subprocess.run(["osascript", "-e", f'tell application "System Events" to set frontmost of (every process whose unix id is {self.pid}) to true'])
     def destroyWindow(self):
-        if main_os == "Windows": win32gui.DestroyWindow(self.system_handler)
+        if main_os == "Windows": _getWin32Module("win32gui").DestroyWindow(self.system_handler)
         elif main_os == "Darwin": self.main_handler.endRoblox(pid=str(self.pid))
     def setWindowTitle(self, title: str):
-        if main_os == "Windows": win32gui.SetWindowText(self.system_handler, title)
+        if main_os == "Windows": _getWin32Module("win32gui").SetWindowText(self.system_handler, title)
         elif main_os == "Darwin": printLog("Setting Window Title is unavailable for macOS.")
     def setWindowIcon(self, icon: str, cache: bool=True):
         if main_os == "Windows":
             if not isinstance(icon, str) or not icon.endswith(".ico"): raise Exception("This icon is not an ico file!")
             if not os.path.exists(icon): raise Exception("This icon doesn't exist!")
-            if cache == True and self.main_handler.image_cache.get(f"setWindowIcon_{icon}"): hicon = self.main_handler.image_cache.get(f"setWindowIcon_{icon}")
-            else:
-                hicon = win32gui.LoadImage(
+            w_gui = _getWin32Module("win32gui")
+            w_con = _getWin32Module("win32con")
+            cache_key = f"setWindowIcon_{icon}"
+            hicon = self.main_handler.image_cache.get(cache_key) if cache else None
+            if not hicon:
+                hicon = w_gui.LoadImage(
                     None,
                     icon,
-                    win32con.IMAGE_ICON,
+                    w_con.IMAGE_ICON,
                     128, 128,
-                    win32con.LR_LOADFROMFILE
+                    w_con.LR_LOADFROMFILE
                 )
-            if cache == True: self.main_handler.image_cache[f"setWindowIcon_{icon}"] = hicon
-            current_hicon = win32gui.SendMessage(self.system_handler, win32con.WM_GETICON, win32con.ICON_SMALL, 0)
+                if cache: self.main_handler.image_cache[cache_key] = hicon
+            current_hicon = w_gui.SendMessage(self.system_handler, w_con.WM_GETICON, w_con.ICON_SMALL, 0)
             if current_hicon == hicon: return
-            win32gui.SendMessage(self.system_handler, win32con.WM_SETICON, win32con.ICON_SMALL, hicon)
-            win32gui.SendMessage(self.system_handler, win32con.WM_SETICON, win32con.ICON_BIG, hicon)
+            w_gui.SendMessage(self.system_handler, w_con.WM_SETICON, w_con.ICON_SMALL, hicon)
+            w_gui.SendMessage(self.system_handler, w_con.WM_SETICON, w_con.ICON_BIG, hicon)
         elif main_os == "Darwin": printLog("Setting Window Icons is unavailable for macOS.")
     def setWindowPositionAndSize(self, size_x: int, size_y: int, position_x: int, position_y: int):
-        if main_os == "Windows": win32gui.SetWindowPos(self.system_handler, win32gui.HWND_TOP, size_x, size_y, position_x, position_y, win32gui.SWP_SHOWWINDOW)
+        if main_os == "Windows":
+            w_gui = _getWin32Module("win32gui")
+            w_gui.SetWindowPos(self.system_handler, w_gui.HWND_TOP, position_x, position_y, size_x, size_y, w_gui.SWP_SHOWWINDOW)
         elif main_os == "Darwin":
             try:
-                process = subprocess.run(["osascript", "-e", f'''
+                import subprocess
+                subprocess.run(["osascript", "-e", f'''
                 tell application "System Events"
                     set theProcess to (first process whose unix id is {self.pid})
                     if (count of windows of theProcess) > 0 then
@@ -1061,10 +1306,14 @@ class RobloxWindow():
                 end tell'''])
             except Exception as e: printLog(f"Failed to execute AppleScript: {e}")
     def setWindowPosition(self, position_x: int, position_y: int):
-        if main_os == "Windows": win32gui.SetWindowPos(self.system_handler, win32gui.HWND_TOP, None, None, position_x, position_y, win32gui.SWP_SHOWWINDOW)
+        if main_os == "Windows":
+            w_gui = _getWin32Module("win32gui")
+            w_con = _getWin32Module("win32con")
+            w_gui.SetWindowPos(self.system_handler, w_gui.HWND_TOP, position_x, position_y, 0, 0, w_con.SWP_NOSIZE | w_gui.SWP_SHOWWINDOW)
         elif main_os == "Darwin":
             try:
-                process = subprocess.run(["osascript", "-e", f'''
+                import subprocess
+                subprocess.run(["osascript", "-e", f'''
                 tell application "System Events"
                     set theProcess to (first process whose unix id is {self.pid})
                     if (count of windows of theProcess) > 0 then
@@ -1074,10 +1323,14 @@ class RobloxWindow():
                 end tell'''])
             except Exception as e: printLog(f"Failed to execute AppleScript: {e}")
     def setWindowSize(self, size_x: int, size_y: int):
-        if main_os == "Windows": win32gui.SetWindowPos(self.system_handler, win32gui.HWND_TOP, size_x, size_y, win32gui.SWP_SHOWWINDOW)
+        if main_os == "Windows":
+            w_gui = _getWin32Module("win32gui")
+            w_con = _getWin32Module("win32con")
+            w_gui.SetWindowPos(self.system_handler, w_gui.HWND_TOP, 0, 0, size_x, size_y, w_con.SWP_NOMOVE | w_gui.SWP_SHOWWINDOW)
         elif main_os == "Darwin":
             try:
-                process = subprocess.run(["osascript", "-e", f'''
+                import subprocess
+                subprocess.run(["osascript", "-e", f'''
                 tell application "System Events"
                     set theProcess to (first process whose unix id is {self.pid})
                     if (count of windows of theProcess) > 0 then
@@ -1088,18 +1341,19 @@ class RobloxWindow():
             except Exception as e: printLog(f"Failed to execute AppleScript: {e}")
     def getWindowPositionAndSize(self):
         if main_os == "Windows":
-            x, y, x1, y1 = win32gui.GetWindowRect(self.system_handler)
+            x, y, x1, y1 = _getWin32Module("win32gui").GetWindowRect(self.system_handler)
             return (x, y), (x1 - x, y1 - y)
         elif main_os == "Darwin":
-            window_list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0)
+            pid_int = int(self.pid) if str(self.pid).isdigit() else -1
+            copy_fn, opt_screen = _getQuartzCG()
+            window_list = copy_fn(opt_screen, 0)
             for window in window_list:
-                if str(window.get("kCGWindowOwnerPID")) == str(self.pid):
-                    bounds = window.get("kCGWindowBounds", {})
-                    if bounds:
-                        x, y, width, height = bounds['X'], bounds['Y'], bounds['Width'], bounds['Height']
-                        return (x, y), (width, height)
+                if window.get("kCGWindowOwnerPID") == pid_int:
+                    bounds = window.get("kCGWindowBounds")
+                    if bounds: return (bounds['X'], bounds['Y']), (bounds['Width'], bounds['Height'])
         return None, None
 class CustomizableVariables():
+    __slots__ = ("org_macOS_dir", "org_macOS_studioDir", "org_macOS_beforeClientServices", "org_macOS_installedPath", "org_windows_dir", "org_windows_versions_dir", "org_windows_player_folder_name", "org_windows_studio_folder_name")
     def __init__(self, org_macOS_dir, org_macOS_studioDir, org_macOS_beforeClientServices, org_macOS_installedPath, org_windows_dir, org_windows_versions_dir, org_windows_player_folder_name, org_windows_studio_folder_name):
         self.org_macOS_dir = org_macOS_dir
         self.org_macOS_studioDir = org_macOS_studioDir
@@ -1121,255 +1375,439 @@ class CustomizableVariables():
         windows_player_folder_name = self.org_windows_player_folder_name
         windows_studio_folder_name = self.org_windows_studio_folder_name
 class SubmitStatus():
-    current_percentage = 0
-    status_text = ""
-    callable: typing.Callable[[int, str], None] = None
+    __slots__ = ("current_percentage", "status_text", "callable")
+    current_percentage: int
+    status_text: str
+    callable: typing.Optional[typing.Callable[[int, str], None]]
+    def __init__(self):
+        self.current_percentage = 0
+        self.status_text = ""
+        self.callable = None
     def submit(self, status_text: str, percentage: int):
         self.current_percentage = percentage
         self.status_text = status_text
-        self.callable(percentage, status_text)      
+        if self.callable is not None: self.callable(percentage, status_text)
+
+_UNSET = object()
+
+@functools.lru_cache(maxsize=16)
+def _getRobloxProcessName(os_name: str, studio: bool=False, installer: bool=False, crash_handler: bool=False) -> str:
+    if crash_handler: return "RobloxCrashHandler" if os_name == "Darwin" else "RobloxCrashHandler.exe"
+    if os_name == "Darwin":
+        base = "RobloxStudio" if studio else "RobloxPlayer"
+        return base + ("Installer" if installer else "")
+    elif os_name == "Windows":
+        base = "RobloxStudioBeta" if studio else "RobloxPlayerBeta"
+        return base + ("Installer.exe" if installer else ".exe")
+    return ""
+
+@functools.lru_cache(maxsize=8)
+def _getSystemBinaryType(os_name: str, studio: bool=False):
+    if os_name == "Darwin": return "MacStudio" if studio else "MacPlayer"
+    elif os_name == "Windows": return ("WindowsStudio" if pip_class.getIf32BitWindows() else "WindowsStudio64") if studio else "WindowsPlayer"
+    return {"success": False, "message": "OS not compatible."}
+
+@functools.lru_cache(maxsize=12)
+def _getSystemApplicationType(os_name: str, studio: bool=False, bootstrapper: bool=False):
+    if os_name == "Darwin": return ('MacStudioBootstrapper' if bootstrapper else 'MacStudioApp') if studio else ('MacClientBootstrapper' if bootstrapper else 'MacDesktopClient')
+    elif os_name == "Windows": return ('PCStudioBootstrapper' if bootstrapper else 'PCStudioApp') if studio else ('PCClientBootstrapper' if bootstrapper else 'PCDesktopClient')
+    return {"success": False, "message": "OS not compatible."}
+
 class Handler:
+    REGEX_HASH = _LazyRegex(r'(version-[a-f0-9]+)', ignorecase=True)
+    REGEX_TYPE = _LazyRegex(r'([a-zA-Z0-9_]+)\s+version-', ignorecase=True)
+    REGEX_DATE = _LazyRegex(r'(\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{1,2}-\d{1,2})')
+    REGEX_TIME = _LazyRegex(r'(\d{1,2}:\d{2}:\d{2}(?:\s*[APMamp]{2})?)')
+    REGEX_GIT  = _LazyRegex(r'git[\s_]*hash[:\s]*([a-f0-9]+)', ignorecase=True)
+    REGEX_MANIFEST_HASH = _LazyRegex(r'[a-fA-F0-9]{32}')
+    REGEX_ROBLOSECURITY = _LazyRegex(br'\.ROBLOSECURITY\t([^;]+)')
+    _REGEX_LINE_COMMENT = _LazyRegex(r'//.*$', multiline=True)
+    _REGEX_XML_REFERENT = _LazyRegex(r'<Item\b[^>]*\breferent="([^"]+)"')
+    __slots__ = ("__main_os__", "image_cache", "_api_cache", "last_mfc_studio_version", "optimal_download_location")
+    
     # System Functions 
     def __init__(self): 
         self.__main_os__ = main_os
         self.image_cache = {}
+        self._api_cache = {}
         self.last_mfc_studio_version = "version-012732894899482c"
         self.optimal_download_location = "setup.rbxcdn.com"
+    def clearCache(self):
+        self._api_cache.clear()
+    def getCachedOrFetch(self, key: tuple, fetch_func: typing.Callable, ttl: float = 120.0):
+        now = time.monotonic()
+        cached = self._api_cache.get(key)
+        if cached and (now - cached[0]) < ttl: return cached[1]
+        res = fetch_func()
+        if isinstance(res, dict) and res.get("success") is True: self._api_cache[key] = (time.monotonic(), res)
+        return res
     def unsupportedFunction(self): printLog("Roblox Manager is only supported for macOS and Windows.")
-    
+
     # Processes
     def endRoblox(self, studio: bool=False, pid: str=""): self._killProcesses(studio=studio, pid=pid)
     def endRobloxCrashHandler(self, pid: str=""): self._killProcesses(crash_handler=True, pid=pid)
     def getIfRobloxIsOpen(self, studio: bool=False, installer: bool=False, pid: str=""):
+        psutil_mod = _getPsutil()
         if pid:
             if not str(pid).isdigit(): return False
+            pid_int = int(pid)
+            if not psutil_mod.pid_exists(pid_int): return False
             try:
-                proc = psutil.Process(int(pid))
+                proc = psutil_mod.Process(pid_int)
                 if not proc.is_running(): return False
                 if self.__main_os__ == "Windows": return proc.name() == self.getRobloxProcessName(studio, installer)
                 return True
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, ValueError): return False
+            except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, psutil_mod.ZombieProcess, ValueError): return False
         if self.__main_os__ not in ("Windows", "Darwin"):
             self.unsupportedFunction()
             return False
-        return len(self.getRobloxProcesses(studio=studio, installer=installer)) > 0
-    def getRobloxProcesses(self, studio: bool=False, installer: bool=False, crash_handler: bool=False):
+        return len(self.getRobloxProcesses(studio=studio, installer=installer, limit_one=True, include_create_time=False)) > 0
+    def getRobloxProcesses(self, studio: bool=False, installer: bool=False, crash_handler: bool=False, limit_one: bool=False, include_create_time: bool=True):
+        psutil_mod = _getPsutil()
         target_name = self.getRobloxProcessName(studio, installer, crash_handler)
         target_path_mac = f"/MacOS/{target_name}"
         procs = []
-        attrs = ["name", "exe", "create_time", "cmdline"] if self.__main_os__ == "Darwin" else ["name", "create_time"]
-        for proc in psutil.process_iter(attrs):
-            try:
-                info = proc.info
-                if self.__main_os__ == "Windows":
-                    if info.get("name") == target_name: procs.append(proc)
-                elif self.__main_os__ == "Darwin":
-                    if crash_handler or installer:
-                        cmd_list = info.get("cmdline") or []
-                        if any(target_path_mac in cmd for cmd in cmd_list): procs.append(proc)
+        os_name = self.__main_os__
+        if os_name == "Darwin":
+            check_cmd = crash_handler or installer
+            for proc in psutil_mod.process_iter(["name"]):
+                try:
+                    p_name = proc.info.get("name") or ""
+                    if check_cmd:
+                        if not p_name.startswith("Roblox"): continue
+                        cmd_list = proc.cmdline() or ()
+                        if not any(target_path_mac in cmd for cmd in cmd_list): continue
                     else:
-                        exe_path = info.get("exe") or ""
-                        if target_path_mac in exe_path: procs.append(proc)
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, ValueError): pass
+                        if p_name != target_name and target_name not in p_name: continue
+                        exe_path = proc.exe() or ""
+                        if target_path_mac not in exe_path: continue
+                    if include_create_time: proc.info["create_time"] = proc.create_time()
+                    procs.append(proc)
+                    if limit_one: return procs
+                except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, psutil_mod.ZombieProcess, ValueError): pass
+        else:
+            attrs = ["name", "create_time"] if include_create_time else ["name"]
+            for proc in psutil_mod.process_iter(attrs):
+                try:
+                    if proc.info.get("name") == target_name:
+                        procs.append(proc)
+                        if limit_one: return procs
+                except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, psutil_mod.ZombieProcess, ValueError): pass
         return procs
     def getRobloxProcessName(self, studio: bool=False, installer: bool=False, crash_handler: bool=False) -> str:
-        if crash_handler: return "RobloxCrashHandler" if self.__main_os__ == "Darwin" else "RobloxCrashHandler.exe"
-        if self.__main_os__ == "Darwin":
-            base = "RobloxStudio" if studio else "RobloxPlayer"
-            return base + ("Installer" if installer else "")
-        elif self.__main_os__ == "Windows":
-            base = "RobloxStudioBeta" if studio else "RobloxPlayerBeta"
-            return (base + "Installer.exe" if installer else base + ".exe")
-        return ""
-    def getLatestOpenedRobloxPid(self, studio: bool=False) -> str:
+        return _getRobloxProcessName(self.__main_os__, studio, installer, crash_handler)
+    def getLatestOpenedRobloxPid(self, studio: bool=False) -> typing.Optional[str]:
         try:
             procs = self.getRobloxProcesses(studio)
             if not procs: return None
-            procs.sort(key=lambda p: p.info.get("create_time", 0), reverse=True)
-            return str(procs[0].pid)
+            latest = max(procs, key=lambda p: p.info.get("create_time", 0))
+            return str(latest.pid)
         except Exception as e:
             printErrorMessage(f"Error occurred while getting Roblox Instance: {e}")
             return None
-    def getOpenedRobloxPids(self, studio: bool=False) -> list:
+    def getOpenedRobloxPids(self, studio: bool=False) -> typing.Optional[list]:
         try:
-            procs = self.getRobloxProcesses(studio)
+            procs = self.getRobloxProcesses(studio, include_create_time=False)
             if not procs: return None
             return [str(p.pid) for p in procs]
         except Exception as e:
             printErrorMessage(f"Error occurred while getting Roblox Instance: {e}")
             return None
-    def getAllOpenedRobloxWindows(self, studio: bool=False) -> "list[RobloxWindow]":
+    def getAllOpenedRobloxWindows(self, studio: bool=False) -> typing.List["RobloxWindow"]:
         pids = self.getOpenedRobloxPids(studio=studio)
         if not pids: return []
-        return [RobloxWindow(int(i), win, self) for i in pids for win in pip_class.getProcessWindows(i)]
+        pid_set = {int(i) for i in pids if str(i).isdigit()}
+        if self.__main_os__ == "Windows" and pid_set:
+            w_gui = _getWin32Module("win32gui")
+            w_proc = _getWin32Module("win32process")
+            windows = []
+            def callback(hwnd, _):
+                if w_gui.IsWindowVisible(hwnd):
+                    _, win_pid = w_proc.GetWindowThreadProcessId(hwnd)
+                    if win_pid in pid_set: windows.append(RobloxWindow(str(win_pid), hwnd, self))
+            w_gui.EnumWindows(callback, None)
+            return windows
+        elif self.__main_os__ == "Darwin" and pid_set:
+            copy_fn, opt_screen = _getQuartzCG()
+            windows = []
+            for win in copy_fn(opt_screen, 0):
+                if win:
+                    win_pid = win.get("kCGWindowOwnerPID")
+                    if win_pid in pid_set: windows.append(RobloxWindow(str(win_pid), win, self))
+            return windows
+        return [RobloxWindow(str(i), win, self) for i in pids for win in pip_class.getProcessWindows(i)]
     def getOpenedRobloxWindows(self, pid: str):
         process_windows = pip_class.getProcessWindows(pid)
         if not process_windows: return None
-        return RobloxWindow(int(pid), process_windows[-1], self)
-    def _killProcesses(self, studio: bool=False, installer: bool=False, crash_handler: bool=False, pid: str=""):
-        if pid:
-            try: psutil.Process(int(pid)).kill()
-            except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError): pass
-            return
-        for proc in self.getRobloxProcesses(studio=studio, installer=installer, crash_handler=crash_handler):
+        return RobloxWindow(str(pid), process_windows[-1], self)
+    def _killProcessList(self, procs):
+        psutil_mod = _getPsutil()
+        for proc in procs:
             try: proc.kill()
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess): pass
+            except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, psutil_mod.ZombieProcess): pass
+    def _killProcesses(self, studio: bool=False, installer: bool=False, crash_handler: bool=False, pid: str=""):
+        psutil_mod = _getPsutil()
+        if pid:
+            try: psutil_mod.Process(int(pid)).kill()
+            except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, ValueError): pass
+            return
+        self._killProcessList(self.getRobloxProcesses(studio=studio, installer=installer, crash_handler=crash_handler, include_create_time=False))
 
     # Installer
-    def getLatestClientVersion(self, studio: bool=False, debug: bool=False, channel: str="LIVE", token: str=None, binary_type: str="*"):
-        # Mac: https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer | MacStudio
-        # Windows: https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer | WindowsStudio64 | WindowsStudio
-        try:    
-            if channel == "production": channel = "LIVE"
-            if binary_type == "*": binary_type = self.getSystemBinaryType(studio=studio)
-            printDebugMessage(debug, "Sending Request to Roblox Servers..") 
-            if channel: res = requests.get(f"https://clientsettingscdn.roblox.com/v2/client-version/{binary_type}/channel/{channel}", headers=({"Roblox-Channel-Token": token} if token else {}))
-            else: res = requests.get(f"https://clientsettingscdn.roblox.com/v2/client-version/{binary_type}", headers=({"Roblox-Channel-Token": token} if token else {}))
-            if res.ok:
-                jso = res.json
-                if jso.get("clientVersionUpload") and jso.get("version"):
-                    printDebugMessage(debug, f"Called ({res.url}): {res.text}")
-                    return {"success": True, "client_version": jso.get("clientVersionUpload"), "hash": jso.get("version"), "attempted_channel": channel or "LIVE"}
-            elif channel != "LIVE":
-                printDebugMessage(debug, f"Roblox rejected update check with channel {channel}, retrying as channel LIVE: {res.text}")
-                return self.getLatestClientVersion(studio=studio, debug=debug, channel="LIVE", binary_type=binary_type)
-            printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
-            return {"success": False, "message": "Something went wrong."}
-        except Exception as e:
-            printDebugMessage(debug, str(e))
-            return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
+    def _resolveWorkingStarterUrl(self, download_server: str, client_version: str, channel: str, is_windows: bool, studio: bool, arch_prefix: str = ""):
+        candidates = []
+        if channel and channel.lower() not in ("live", "production", ""): candidates.append(f"channel/{channel.lower()}/")
+        candidates.append("channel/common/")
+        candidates.append("")
+        for prefix in candidates:
+            if is_windows: test_url = f"https://{download_server}/{prefix}{client_version}-rbxPkgManifest.txt"
+            else:
+                zip_name = f'Roblox{"StudioApp" if studio else "Player"}.zip'
+                test_url = f"https://{download_server}/{prefix}mac/{arch_prefix}{client_version}-{zip_name}"
+            try:
+                res = requests.head(test_url, timeout=3)
+                if res.ok: return prefix
+            except Exception: continue
+        return "channel/common/"
+    def getLatestClientVersion(self, studio: bool=False, debug: bool=False, channel: str="LIVE", token: typing.Optional[str]=None, binary_type: str="*"):
+        if channel == "production": channel = "LIVE"
+        if binary_type == "*": binary_type = self.getSystemBinaryType(studio=studio)
+        cache_key = ("latest_version", studio, channel, token, binary_type)
+        def _fetch():
+            try:
+                printDebugMessage(debug, "Sending Request to Roblox Servers..")
+                headers = {"Roblox-Channel-Token": token} if token else {}
+                url = f"https://clientsettingscdn.roblox.com/v2/client-version/{binary_type}" + (f"/channel/{channel}" if channel else "")
+                res = requests.get(url, headers=headers)
+                if res.ok:
+                    jso = res.json
+                    if jso.get("clientVersionUpload") and jso.get("version"):
+                        printDebugMessage(debug, f"Called ({res.url}): {res.text}")
+                        return {"success": True, "client_version": jso.get("clientVersionUpload"), "hash": jso.get("version"), "attempted_channel": channel or "LIVE"}
+                elif channel != "LIVE":
+                    printDebugMessage(debug, f"Roblox rejected update check with channel {channel}, retrying as channel LIVE: {res.text}")
+                    return self.getLatestClientVersion(studio=studio, debug=debug, channel="LIVE", binary_type=binary_type)
+                printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
+                return {"success": False, "message": "Something went wrong."}
+            except Exception as e:
+                printDebugMessage(debug, str(e))
+                return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
+        return self.getCachedOrFetch(cache_key, _fetch)
     def getCurrentClientVersion(self, studio: bool=False):
         if self.__main_os__ == "Darwin":
-            tar_dir = macOS_studioDir if studio == True else macOS_dir
-            if os.path.exists(os.path.join(tar_dir, "Contents", "Info.plist")):
-                read_plist = plist_class.readPListFile(os.path.join(tar_dir, "Contents", "Info.plist"))
-                if read_plist.get("CFBundleShortVersionString"):
+            tar_dir = macOS_studioDir if studio else macOS_dir
+            info_plist_path = os.path.join(tar_dir, "Contents", "Info.plist")
+            if os.path.exists(info_plist_path):
+                read_plist = plist_class.readPListFile(info_plist_path)
+                short_ver = read_plist.get("CFBundleShortVersionString")
+                if short_ver:
                     version_channel = "LIVE"
                     try:
-                        if studio == True and os.path.exists(os.path.join(user_folder, "Library", "Preferences", "com.roblox.RobloxStudioChannel.plist")):
-                            read_install_plist = plist_class.readPListFile(os.path.join(user_folder, "Library", "Preferences", "com.roblox.RobloxStudioChannel.plist"))
-                            if read_install_plist.get("www.roblox.com") and not read_install_plist.get("www.roblox.com") == "": version_channel = read_install_plist.get("www.roblox.com", "LIVE")
-                        elif os.path.exists(os.path.join(user_folder, "Library", "Preferences", "com.roblox.RobloxPlayerChannel.plist")):
-                            read_install_plist = plist_class.readPListFile(os.path.join(user_folder, "Library", "Preferences", "com.roblox.RobloxPlayerChannel.plist"))
-                            if read_install_plist.get("www.roblox.com") and not read_install_plist.get("www.roblox.com") == "": version_channel = read_install_plist.get("www.roblox.com", "LIVE")
+                        pref_name = "com.roblox.RobloxStudioChannel.plist" if studio else "com.roblox.RobloxPlayerChannel.plist"
+                        pref_path = os.path.join(user_folder, "Library", "Preferences", pref_name)
+                        if os.path.exists(pref_path):
+                            read_install_plist = plist_class.readPListFile(pref_path)
+                            ch = read_install_plist.get("www.roblox.com")
+                            if ch: version_channel = ch
                     except Exception: version_channel = "LIVE"
                     client_vers = None
-                    if os.path.exists(os.path.join(tar_dir, "Contents", "Resources", "RobloxVersion.json")):
-                        with open(os.path.join(tar_dir, "Contents", "Resources", "RobloxVersion.json"), "r", encoding="utf-8") as f: vers_js = json.load(f)
+                    vers_js = None
+                    ver_json_path = os.path.join(tar_dir, "Contents", "Resources", "RobloxVersion.json")
+                    try:
+                        with open(ver_json_path, "r", encoding="utf-8") as f: vers_js = json.load(f)
                         client_vers = vers_js.get("ClientVersion")
-                    return {"success": True, "client_version": client_vers, "version": read_plist["CFBundleShortVersionString"], "channel": version_channel}
-                else: return {"success": False, "message": "Something went wrong."}
-            else: return {"success": False, "message": "Roblox not installed."}
+                    except FileNotFoundError: pass
+                    return {"success": True, "client_version": client_vers, "version": vers_js.get("AppVersion") if vers_js else short_ver, "channel": version_channel}
+                return {"success": False, "message": "Something went wrong."}
+            return {"success": False, "message": "Roblox not installed."}
         elif self.__main_os__ == "Windows":
             res = self.getRobloxInstallFolder(studio=studio)
             if res:
-                version_channel = ""
+                version_channel = "LIVE"
                 try:
-                    registry_key = win32api.RegOpenKey(win32con.HKEY_CURRENT_USER, r"Software\ROBLOX Corporation\Environments\RobloxStudio\Channel" if studio == True else r"Software\ROBLOX Corporation\Environments\RobloxPlayer\Channel", 0, win32con.KEY_READ)
-                    value, regtype = win32api.RegQueryValueEx(registry_key, "www.roblox.com")
-                    win32api.RegCloseKey(registry_key)
-                    if value.replace(" ", "") == "":  version_channel = "LIVE"
-                    else:
-                        if value == "production": version_channel = "LIVE"
-                        else: version_channel = value
+                    w_api = _getWin32Module("win32api")
+                    w_con = _getWin32Module("win32con")
+                    reg_path = r"Software\ROBLOX Corporation\Environments\RobloxStudio\Channel" if studio else r"Software\ROBLOX Corporation\Environments\RobloxPlayer\Channel"
+                    registry_key = w_api.RegOpenKey(w_con.HKEY_CURRENT_USER, reg_path, 0, w_con.KEY_READ)
+                    value, _ = w_api.RegQueryValueEx(registry_key, "www.roblox.com")
+                    w_api.RegCloseKey(registry_key)
+                    val_stripped = value.strip()
+                    if val_stripped and val_stripped != "production": version_channel = value
                 except Exception: version_channel = "LIVE"
                 client_vers = os.path.basename(os.path.dirname(res))
                 app_vers = None
-                if os.path.exists(os.path.join(res, "RobloxVersion.json")):
-                    with open(os.path.join(res, "RobloxVersion.json"), "r", encoding="utf-8") as f: vers_js = json.load(f)
+                ver_json_path = os.path.join(res, "RobloxVersion.json")
+                try:
+                    with open(ver_json_path, "r", encoding="utf-8") as f: vers_js = json.load(f)
                     client_vers = vers_js.get("ClientVersion")
                     app_vers = vers_js.get("AppVersion")
+                except FileNotFoundError: pass
                 return {"success": True, "client_version": client_vers, "version": app_vers, "channel": version_channel}
-            else: return {"success": False, "message": "Roblox not installed."}
+            return {"success": False, "message": "Roblox not installed."}
         else:
             self.unsupportedFunction()
             return {"success": False, "message": "OS not compatible."}
-    def getSystemBinaryType(self, studio: bool=False):
-        if self.__main_os__ == "Darwin": return "MacPlayer" if studio == False else "MacStudio"
-        elif self.__main_os__ == "Windows": return "WindowsPlayer" if studio == False else ("WindowsStudio64" if pip_class.getIf32BitWindows() == False else "WindowsStudio")
-        else: return {"success": False, "message": "OS not compatible."}
-    def getSystemApplicationType(self, studio: bool=False, bootstrapper: bool=False):
-        if self.__main_os__ == "Darwin": return ('MacStudioBootstrapper' if bootstrapper == True else 'MacStudioApp') if studio == True else ('MacClientBootstrapper' if bootstrapper == True else 'MacDesktopClient')
-        elif self.__main_os__ == "Windows": return ('PCStudioBootstrapper' if bootstrapper == True else 'PCStudioApp') if studio == True else ('PCClientBootstrapper' if bootstrapper == True else 'PCDesktopClient')
-        else: return {"success": False, "message": "OS not compatible."}
+    def getSystemBinaryType(self, studio: bool=False): return _getSystemBinaryType(self.__main_os__, studio)
+    def getSystemApplicationType(self, studio: bool=False, bootstrapper: bool=False): return _getSystemApplicationType(self.__main_os__, studio, bootstrapper)
     def getUserChannel(self, studio: bool=False, binary_type: str="*", debug: bool=False):
-        # Mac: https://clientsettings.roblox.com/v2/user-channel?binaryType=MacPlayer | MacStudio
-        # Windows: https://clientsettings.roblox.com/v2/user-channel?binaryType=WindowsPlayer | WindowsStudio64 | WindowsStudio
-        try:    
-            if binary_type == "*": binary_type = self.getSystemBinaryType(studio=studio)
-            founded_roblosecurity = self.getRobloxCookieHeader(studio=studio)
-            printDebugMessage(debug, "Sending Request to Roblox Servers..") 
-            res = requests.get(f"https://clientsettings.roblox.com/v2/user-channel?binaryType={binary_type}", cookies=founded_roblosecurity)
-            if res.ok:
-                jso = res.json
-                if jso.get("channelName"):
-                    printDebugMessage(debug, f"Called ({res.url}): {res.text}")
-                    return {"success": True, "channel_name": jso.get("channelName"), "channel_assignment_type": jso.get("channelAssignmentType", 0), "token": jso.get("token")}
-            printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
-            return {"success": False, "message": "Something went wrong."}
-        except Exception as e:
-            printDebugMessage(debug, str(e))
-            return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
-    def getRobloxInstallFolder(self, studio: bool=False, directory: str=None):
+        if binary_type == "*": binary_type = self.getSystemBinaryType(studio=studio)
+        cache_key = ("user_channel", studio, binary_type)
+        def _fetch():
+            try:
+                founded_roblosecurity = self.getRobloxCookieHeader(studio=studio)
+                printDebugMessage(debug, "Sending Request to Roblox Servers..")
+                res = requests.get(f"https://clientsettings.roblox.com/v2/user-channel?binaryType={binary_type}", cookies=founded_roblosecurity)
+                if res.ok:
+                    jso = res.json
+                    if jso.get("channelName"):
+                        printDebugMessage(debug, f"Called ({res.url}): {res.text}")
+                        return {"success": True, "channel_name": jso.get("channelName"), "channel_assignment_type": jso.get("channelAssignmentType", 0), "token": jso.get("token")}
+                printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
+                return {"success": False, "message": "Something went wrong."}
+            except Exception as e:
+                printDebugMessage(debug, str(e))
+                return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
+        return self.getCachedOrFetch(cache_key, _fetch)
+    def getRobloxInstallFolder(self, studio: bool=False, directory: typing.Optional[str]=None):
         if self.__main_os__ == "Windows":
-            versions = None
-            if not directory:
-                if os.path.exists(windows_versions_dir) and os.path.isdir(windows_versions_dir): versions = [os.path.join(windows_versions_dir, folder) for folder in os.listdir(windows_versions_dir) if os.path.isdir(os.path.join(windows_versions_dir, folder))]
-            else:
-                if os.path.exists(directory) and os.path.isdir(directory): versions = [os.path.join(directory, folder) for folder in os.listdir(directory) if os.path.isdir(os.path.join(directory, folder))]
-            formatted = []
-            if not versions: return None
-            for fold in versions:
-                if os.path.isdir(fold):
-                    name = self.getRobloxProcessName(studio=studio)
-                    if not name: return None
-                    if not os.path.exists(os.path.join(fold, name)): continue
-                    if studio == False:
-                        if os.path.exists(os.path.join(fold, "RobloxPlayerBeta.dll")) and os.path.exists(os.path.join(fold, "RobloxCrashHandler.exe")): formatted.append(fold)
-                    else: formatted.append(fold)
-            if len(formatted) > 0:
-                latest_folder = max(formatted, key=os.path.getmtime)
-                return latest_folder
-            else: return None
-        elif self.__main_os__ == "Darwin": return f"{macOS_studioDir}/" if studio == True else f"{macOS_dir}/"
+            base_dir = directory or windows_versions_dir
+            if not base_dir or not os.path.isdir(base_dir): return None
+            proc_name = self.getRobloxProcessName(studio=studio)
+            if not proc_name: return None
+            latest_folder = None
+            latest_mtime = -1.0
+            try:
+                with os.scandir(base_dir) as entries:
+                    for entry in entries:
+                        if not entry.is_dir(): continue
+                        fold = entry.path
+                        if not os.path.exists(os.path.join(fold, proc_name)): continue
+                        if not studio and not (os.path.exists(os.path.join(fold, "RobloxPlayerBeta.dll")) and os.path.exists(os.path.join(fold, "RobloxCrashHandler.exe"))): continue
+                        mtime = entry.stat().st_mtime
+                        if mtime > latest_mtime:
+                            latest_mtime = mtime
+                            latest_folder = fold
+            except OSError: return None
+            return latest_folder
+        elif self.__main_os__ == "Darwin": return f"{macOS_studioDir}/" if studio else f"{macOS_dir}/"
         else: self.unsupportedFunction()
+    def getDeployHistory(self, studio: bool=False, limit: typing.Optional[int]=None, available: bool=False):
+        try:
+            url = "https://setup.rbxcdn.com/mac/DeployHistory.txt" if self.__main_os__ == "Darwin" else "https://setup.rbxcdn.com/DeployHistory.txt"
+            def _fetch_history():
+                res = requests.get(url)
+                if not res.ok: return {"success": False}
+                return {"success": True, "text": res.text}
+            raw_res = self.getCachedOrFetch(("deploy_history_raw", url), _fetch_history, ttl=300.0)
+            if not raw_res or not raw_res.get("success"): return []
+            text = raw_res.get("text") or ""
+            if self.__main_os__ == "Darwin": valid_tokens = ("MacStudio", "Studio") if studio else ("MacPlayer", "Client")
+            else: valid_tokens = (("Studio64",) if pip_class.getIf32BitWindows() is False else ("Studio",)) if studio else ("Client",)
+            is_32bit_studio = (valid_tokens == ("Studio",))
+            versions = []
+            seen_hashes = set()
+            cutoff_date = None
+            cutoff_stop = None
+            if available:
+                import datetime
+                cutoff_dt = datetime.datetime(2020, 1, 1) if studio else datetime.datetime.now() - datetime.timedelta(days=90)
+                stop_dt = cutoff_dt - datetime.timedelta(days=7)
+                cutoff_date = (cutoff_dt.year, cutoff_dt.month, cutoff_dt.day, cutoff_dt.hour, cutoff_dt.minute, cutoff_dt.second)
+                cutoff_stop = (stop_dt.year, stop_dt.month, stop_dt.day, stop_dt.hour, stop_dt.minute, stop_dt.second)
+            pos = len(text)
+            regex_hash = self.REGEX_HASH
+            regex_type = self.REGEX_TYPE
+            regex_date = self.REGEX_DATE
+            regex_time = self.REGEX_TIME
+            regex_git = self.REGEX_GIT
+            while pos > 0:
+                nl = text.rfind("\n", 0, pos)
+                line = text[nl + 1:pos]
+                if line.endswith("\r"): line = line[:-1]
+                pos = nl
+                if "version-" not in line: continue
+                matched_tok = False
+                for tok in valid_tokens:
+                    if tok in line:
+                        matched_tok = True
+                        break
+                if not matched_tok: continue
+                if is_32bit_studio and ("Studio64" in line or "MacStudio" in line): continue
+                hash_match = regex_hash.search(line)
+                version_hash = hash_match.group(1) if hash_match else None
+                if not version_hash or version_hash == "version-hidden" or version_hash in seen_hashes: continue
+                type_match = regex_type.search(line)
+                build_type = type_match.group(1) if type_match else valid_tokens[0]
+                date_match = regex_date.search(line)
+                date_str = date_match.group(1) if date_match else None
+                if available and date_str:
+                    try:
+                        if "/" in date_str:
+                            p1, p2, p3 = date_str.split("/")
+                            dt_tuple = (int(p3), int(p1), int(p2), 0, 0, 0)
+                        else:
+                            p1, p2, p3 = date_str.split("-")
+                            dt_tuple = (int(p1), int(p2), int(p3), 0, 0, 0)
+                        if dt_tuple < cutoff_date:
+                            if dt_tuple < cutoff_stop: break
+                            continue
+                    except ValueError: pass
+                time_match = regex_time.search(line)
+                time_str = time_match.group(1) if time_match else None
+                git_match = regex_git.search(line)
+                git_hash = git_match.group(1) if git_match else None
+                versions.append({
+                    "hash": version_hash,
+                    "type": build_type,
+                    "date": date_str,
+                    "time": time_str,
+                    "git_hash": git_hash
+                })
+                seen_hashes.add(version_hash)
+                if limit is not None and len(versions) >= limit: break
+            return versions
+        except Exception: return []
     def downloadRobloxInstaller(self, studio: bool=False, filePath: str="", channel: str="LIVE", debug: bool=False):
         if self.__main_os__ not in ("Darwin", "Windows"): return self.unsupportedFunction()
-        client_label = "Studio" if studio == True else "Player"
+        client_label = "Studio" if studio else "Player"
         bootstrapper_settings = self.getLatestRobloxAppSettings(studio=studio, debug=debug, bootstrapper=True, bucket=channel)
-        if not bootstrapper_settings["success"]: printDebugMessage(debug, f"Unable to fetch install bootstrapper settings from Roblox."); return
-        starter_url = ""
+        if not bootstrapper_settings["success"]: printDebugMessage(debug, "Unable to fetch install bootstrapper settings from Roblox."); return
         bootstrapper_settings = bootstrapper_settings["application_settings"]
-        if bootstrapper_settings.get("FFlagReplaceChannelNameForDownload", True): starter_url = "channel/common/"
-        else: starter_url = f"channel/{channel.lower()}/"
+        starter_url = "channel/common/" if bootstrapper_settings.get("FFlagReplaceChannelNameForDownload", True) else f"channel/{channel.lower()}/"
         cur_vers = self.getLatestClientVersion(studio=studio, debug=debug, channel=channel)
         if not cur_vers or not cur_vers.get("success"): printDebugMessage(debug, f"Unable to download Roblox {client_label} installer due to an http error."); return
         if self.__main_os__ == "Darwin":
+            import tempfile
+            tmp_dir = os.path.join(tempfile.gettempdir(), "RobloxInstallerTmp")
+            makedirs(tmp_dir)
             printDebugMessage(debug, f"Downloading Roblox {client_label} DMG from Roblox's servers..")
-            cur_vers_down_link = f'https://{self.getBestRobloxDownloadServer()}/{starter_url}mac/{"arm64/" if platform.machine() == "arm64" else ""}{cur_vers.get("client_version")}-Roblox{"Studio" if studio == True else ""}.zip'
+            cur_vers_down_link = f'https://{self.getBestRobloxDownloadServer()}/{starter_url}mac/{"arm64/" if _getMachineArch() == "arm64" else ""}{cur_vers.get("client_version")}-Roblox{"Studio" if studio else ""}.zip'
             printDebugMessage(debug, f"Downloading from: {cur_vers_down_link}")
-            down_req = requests.download(cur_vers_down_link, os.path.join(cur_path, f"Roblox{client_label}Install.zip"))
+            zip_tmp_path = os.path.join(tmp_dir, f"Roblox{client_label}Install.zip")
+            down_req = requests.download(cur_vers_down_link, zip_tmp_path, threads=4)
             if down_req.ok:
-                zip_extract = pip_class.unzipFile(os.path.join(cur_path, f"Roblox{client_label}Install.zip"), filePath, ["Contents"])
-                if zip_extract.returncode == 0: os.remove(os.path.join(cur_path, f"Roblox{client_label}Install.zip"))
+                zip_extract = pip_class.unzipFile(zip_tmp_path, filePath, ["Contents"])
+                if zip_extract.returncode == 0: os.remove(zip_tmp_path)
                 else: printDebugMessage(debug, f"Unable to unzip Roblox {client_label} installer due to an error.")
             else: printDebugMessage(debug, f"Unable to download Roblox {client_label} installer due to an error. Code: {down_req.status_code}")
         elif self.__main_os__ == "Windows":
-            printDebugMessage(debug, f"Downloading Roblox EXE from Roblox's servers..")
+            printDebugMessage(debug, "Downloading Roblox EXE from Roblox's servers..")
             cur_vers_down_link = f'https://{self.getBestRobloxDownloadServer()}/{starter_url}{cur_vers.get("client_version")}-Roblox{client_label}Installer.exe'
             printDebugMessage(debug, f"Downloading from: {cur_vers_down_link}")
-            down_req = requests.download(cur_vers_down_link, filePath)
+            down_req = requests.download(cur_vers_down_link, filePath, threads=4)
             if down_req.ok:
-                printDebugMessage(debug, f"Successfully downloaded installer!")
+                printDebugMessage(debug, "Successfully downloaded installer!")
                 return filePath
             else: printDebugMessage(debug, f"Unable to download Roblox {client_label} installer due to an http error. Code: {down_req.status_code}")
-        else: self.unsupportedFunction()
-    def installRoblox(self, studio: bool=False, forceQuit: bool=True, debug: bool=False, disableRobloxAutoOpen: bool=True, downloadInstaller: bool=False, downloadChannel: str=None, copyRobloxInstallerPath: str="", verifyInstall: bool=True, downloadToken: str=None):
-        client_label = "Studio" if studio == True else "Player"
-        if self.getIfRobloxIsOpen(studio=studio) and forceQuit == True:
-            if submit_status: submit_status.submit(f"[INSTALL] Ending Roblox {client_label} Instances..", 0)
-            self.endRoblox(studio=studio)
-            printDebugMessage(debug, f"Ending Roblox {client_label} Instances..")
+    def installRoblox(self, studio: bool=False, forceQuit: bool=True, debug: bool=False, disableRobloxAutoOpen: bool=True, downloadInstaller: bool=False, downloadChannel: typing.Optional[str]=None, copyRobloxInstallerPath: str="", verifyInstall: bool=True, downloadToken: typing.Optional[str]=None, version_guid: typing.Optional[str]=None):
+        self.clearCache()
+        client_label = "Studio" if studio else "Player"
+        if forceQuit:
+            open_procs = self.getRobloxProcesses(studio=studio, include_create_time=False)
+            if open_procs:
+                if submit_status: submit_status.submit(f"[INSTALL] Ending Roblox {client_label} Instances..", 0)
+                self._killProcessList(open_procs)
+                printDebugMessage(debug, f"Ending Roblox {client_label} Instances..")
         def resolveChannel():
             if downloadChannel: return downloadChannel
             channel_res = self.getCurrentClientVersion(studio=studio)
@@ -1381,12 +1819,22 @@ class Handler:
             if disableRobloxAutoOpen: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
             if submit_status: submit_status.submit("[INSTALL] Roblox is installed!", 100)
             return {"success": True}
+        if version_guid:
+            active_channel = resolveChannel()
+            if self.__main_os__ == "Windows":
+                target_path = windows_versions_dir
+                if studio and windows_studio_folder_name: target_path = os.path.join(windows_versions_dir, windows_studio_folder_name)
+                elif not studio and windows_player_folder_name: target_path = os.path.join(windows_versions_dir, windows_player_folder_name)
+                makedirs(target_path)
+                return self.installRobloxBundle(studio=studio, installPath=target_path, channel=active_channel, debug=debug, verify=verifyInstall, download_token=downloadToken, version_guid=version_guid)
+            elif self.__main_os__ == "Darwin": return self.installRobloxBundle(studio=studio, installPath=macOS_installedPath, appPath=(macOS_studioDir if studio else macOS_dir), channel=active_channel, debug=debug, verify=verifyInstall, download_token=downloadToken, version_guid=version_guid)
         if self.getIfRobloxIsOpen(studio=studio, installer=True): return waitForInstaller()
         if self.__main_os__ == "Darwin":
             if macOS_installedPath == os.path.join(getInstallableApplicationsFolder()):   
+                import shutil, subprocess
                 try:
                     if copyRobloxInstallerPath:
-                        if downloadInstaller == True:
+                        if downloadInstaller:
                             if os.path.exists(copyRobloxInstallerPath):
                                 if os.path.isfile(copyRobloxInstallerPath): os.remove(copyRobloxInstallerPath)
                                 else: shutil.rmtree(copyRobloxInstallerPath, ignore_errors=True)
@@ -1405,11 +1853,11 @@ class Handler:
                     else: exe_path = os.path.join(macOS_studioDir if studio else macOS_dir, macOS_beforeClientServices, f"Roblox{client_label}Installer.app", "Contents", "MacOS", f"Roblox{client_label}Installer")
                     if submit_status: submit_status.submit("[INSTALL] Running Roblox Installer..", 50)
                     printDebugMessage(debug, f"Running Roblox{client_label}Installer executable..")
-                    insta = subprocess.run(exe_path, shell=True, check=True, stdout=subprocess.DEVNULL)
+                    insta = subprocess.run([exe_path], check=True, stdout=subprocess.DEVNULL)
                     if insta.returncode == 0:
                         if submit_status: submit_status.submit("[INSTALL] Installer has been run successfully!", 80)
                         printDebugMessage(debug, "Installer has succeeded! Awaiting Roblox closing..")
-                        if disableRobloxAutoOpen == True: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
+                        if disableRobloxAutoOpen: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
                         if submit_status: submit_status.submit("[INSTALL] Roblox is installed!", 100)
                         return {"success": True}
                     else:
@@ -1429,27 +1877,28 @@ class Handler:
                 return {"success": False}
             if submit_status: submit_status.submit("[INSTALL] Installing Roblox Bundle!", 80)
             self.endRoblox(studio=studio)
-            s = self.installRobloxBundle(studio=studio, installPath=macOS_installedPath, appPath=(macOS_studioDir if studio == True else macOS_dir), channel=active_channel, debug=debug, verify=verifyInstall, download_token=downloadToken)
+            s = self.installRobloxBundle(studio=studio, installPath=macOS_installedPath, appPath=(macOS_studioDir if studio else macOS_dir), channel=active_channel, debug=debug, verify=verifyInstall, download_token=downloadToken)
             if submit_status: submit_status.submit("[INSTALL] Installed Roblox Bundle!", 100)
             return s
         elif self.__main_os__ == "Windows":
+            import shutil, subprocess
             if windows_versions_dir == os.path.join(pip_class.getLocalAppData(), "Roblox", "Versions"):    
                 most_recent_roblox_version_dir = self.getRobloxInstallFolder(studio=studio)
                 if most_recent_roblox_version_dir:
                     if submit_status: submit_status.submit("[INSTALL] Running Roblox Installer..", 50)
                     printDebugMessage(debug, f"Running Roblox{client_label}Installer executable..")
                     try:
-                        insta = subprocess.run(os.path.join(most_recent_roblox_version_dir, f"Roblox{client_label}Installer.exe"), shell=True, stdout=subprocess.DEVNULL)
+                        subprocess.run([os.path.join(most_recent_roblox_version_dir, f"Roblox{client_label}Installer.exe")], stdout=subprocess.DEVNULL)
                         while self.getIfRobloxIsOpen(studio=studio, installer=True): time.sleep(1)
                         if submit_status: submit_status.submit("[INSTALL] Installer has been run successfully!", 80)
                         printDebugMessage(debug, "Installer has succeeded! Awaiting Roblox closing..")
-                        if disableRobloxAutoOpen == True: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
+                        if disableRobloxAutoOpen: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
                         return {"success": True}
                     except Exception as e:
                         printErrorMessage(f"Something went wrong starting Roblox Installer: {str(e)}")
                         if submit_status: submit_status.submit(f"{submit_status.error()}[INSTALL] Installer has been failed!", 80)
                         return {"success": False}
-                if copyRobloxInstallerPath and downloadInstaller == True:
+                if copyRobloxInstallerPath and downloadInstaller:
                     if os.path.exists(copyRobloxInstallerPath):
                         if os.path.isfile(copyRobloxInstallerPath): os.remove(copyRobloxInstallerPath)
                         else: shutil.rmtree(copyRobloxInstallerPath, ignore_errors=True)
@@ -1464,11 +1913,11 @@ class Handler:
                     if submit_status: submit_status.submit(f"[INSTALL] Running Roblox {client_label} Installer..", 50)
                     printDebugMessage(debug, f"Running Roblox{client_label}Installer executable..")
                     try:
-                        subprocess.run(copyRobloxInstallerPath, shell=True, stdout=subprocess.DEVNULL)
+                        subprocess.run([copyRobloxInstallerPath], stdout=subprocess.DEVNULL)
                         while self.getIfRobloxIsOpen(studio=studio, installer=True): time.sleep(1)
                         if submit_status: submit_status.submit("[INSTALL] Installer has been run successfully!", 80)
                         printDebugMessage(debug, "Installer has succeeded! Awaiting Roblox closing..")
-                        if disableRobloxAutoOpen == True: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
+                        if disableRobloxAutoOpen: self.closeRobloxAfterInstaller(studio=studio, debug=debug, submit_status=submit_status)
                         return {"success": True}
                     except Exception as e:
                         printErrorMessage(f"Something went wrong starting Roblox Installer: {str(e)}")
@@ -1487,8 +1936,10 @@ class Handler:
                 return {"success": False}
             self.endRoblox(studio=studio)
             if submit_status: submit_status.submit("[INSTALL] Removing Old Roblox Bundles..", 50)
-            for i in os.listdir(windows_versions_dir):
-                if os.path.isdir(os.path.join(windows_versions_dir, i)) and os.path.exists(os.path.join(windows_versions_dir, i, f"Roblox{client_label}Beta.exe")): shutil.rmtree(os.path.join(windows_versions_dir, i), ignore_errors=True)
+            if os.path.isdir(windows_versions_dir):
+                with os.scandir(windows_versions_dir) as entries:
+                    for entry in entries:
+                        if entry.is_dir() and os.path.exists(os.path.join(entry.path, f"Roblox{client_label}Beta.exe")): shutil.rmtree(entry.path, ignore_errors=True)
             if submit_status: submit_status.submit(f"[INSTALL] Installing Roblox {client_label} Bundle..", 80)
             target_path = windows_versions_dir
             if studio and windows_studio_folder_name: target_path = os.path.join(windows_versions_dir, windows_studio_folder_name)
@@ -1501,35 +1952,34 @@ class Handler:
             self.unsupportedFunction()
             if submit_status: submit_status.submit(f"{submit_status.error()}[INSTALL] Roblox Manager is only supported for macOS and Windows.", 100)
             return {"success": False}
-    def installRobloxBundle(self, studio: bool=False, installPath: str="", appPath: str="", channel: str="LIVE", debug: bool=False, verify: bool=True, lock: bool=True, download_token: str=None):
+    def installRobloxBundle(self, studio: bool=False, installPath: str="", appPath: str="", channel: str="LIVE", debug: bool=False, verify: bool=True, lock: bool=True, download_token: typing.Optional[str]=None, version_guid: typing.Optional[str]=None):
+        self.clearCache()
         if self.__main_os__ not in ("Darwin", "Windows"):
             self.unsupportedFunction()
             if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Roblox Manager is only supported for macOS and Windows.", 100)
             return {"success": False}
+        import shutil, tempfile
         try:
-            client_label = "Studio" if studio == True else "Player"
-            if submit_status: submit_status.submit(f"[BUNDLE] Fetching Latest {client_label} Version..", 0)
-            cur_vers = self.getLatestClientVersion(studio=studio, debug=debug, channel=channel, token=download_token)
-            if not cur_vers or not cur_vers.get("success"):
-                printDebugMessage(debug, f"Unable to fetch Roblox manifest file due to an http error.")
-                if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to fetch Roblox manifest file!", 100)
-                return {"success": False}
-            if self.getIfRobloxIsOpen(studio=studio):
+            client_label = "Studio" if studio else "Player"
+            if version_guid:
+                client_version = version_guid
+                cur_vers = {"client_version": version_guid, "hash": version_guid}
+            else:
+                if submit_status: submit_status.submit(f"[BUNDLE] Fetching Latest {client_label} Version..", 0)
+                cur_vers = self.getLatestClientVersion(studio=studio, debug=debug, channel=channel, token=download_token)
+                if not cur_vers or not cur_vers.get("success"): 
+                    printDebugMessage(debug, "Unable to fetch Roblox manifest file due to an http error.")
+                    if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to fetch Roblox manifest file!", 100)
+                    return {"success": False}
+                client_version = cur_vers.get("client_version")
+            open_procs = self.getRobloxProcesses(studio=studio, include_create_time=False)
+            if open_procs:
                 if submit_status: submit_status.submit("[BUNDLE] Closing Roblox..", 5)
-                printDebugMessage(debug, f"Closing Roblox to prevent issues during download..")
-                self.endRoblox(studio=studio)
+                printDebugMessage(debug, "Closing Roblox to prevent issues during download..")
+                self._killProcessList(open_procs)
             if submit_status: submit_status.submit("[BUNDLE] Fetching Bootstrap Settings..", 15)
-            bootstrapper_settings = self.getLatestRobloxAppSettings(studio=studio, debug=debug, bootstrapper=True, bucket=channel)
-            if not bootstrapper_settings["success"]:
-                printDebugMessage(debug, f"Unable to fetch install bootstrapper settings from Roblox.")
-                if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to fetch bootstrapper settings.", 100)
-                return {"success": False}
-            starter_url = ""
-            bootstrapper_settings = bootstrapper_settings["application_settings"]
-            if bootstrapper_settings.get("FFlagReplaceChannelNameForDownload", True): starter_url = "channel/common/"
-            else: starter_url = f"channel/{channel.lower()}/"
-            client_version = cur_vers.get("client_version")
             download_server = self.getBestRobloxDownloadServer()
+            is_windows = (self.__main_os__ == "Windows")
             cur_lock = None
             if lock:
                 install_path_cleaned = installPath.rstrip("/\\")
@@ -1549,10 +1999,14 @@ class Handler:
                         return {"success": False}
                 cur_lock.acquire()
             try:
-                if self.__main_os__ == "Windows":
+                tmp_dir = os.path.join(tempfile.gettempdir(), "RobloxBundleTmp")
+                makedirs(tmp_dir)
+                if is_windows:
+                    import concurrent.futures, threading
+                    starter_url = self._resolveWorkingStarterUrl(download_server, client_version, channel, True, studio)
                     if submit_status: submit_status.submit("[BUNDLE] Fetching Package Manifest..", 30)
-                    printDebugMessage(debug, f"Fetching Latest Package Manifest from Roblox's servers..")
-                    rbx_manifest_link = f'https://{self.getBestRobloxDownloadServer()}/{starter_url}{cur_vers.get("client_version")}-rbxPkgManifest.txt'
+                    printDebugMessage(debug, "Fetching Latest Package Manifest from Roblox's servers..")
+                    rbx_manifest_link = f'https://{download_server}/{starter_url}{client_version}-rbxPkgManifest.txt'
                     rbx_man_req = requests.get(rbx_manifest_link)
                     if not rbx_man_req.ok:
                         printDebugMessage(debug, f"Unable to download Roblox manifest due to an http error. Code: {rbx_man_req.status_code}")
@@ -1564,102 +2018,124 @@ class Handler:
                     rbx_hash_dict = {}
                     for i, line in enumerate(rbx_lines):
                         line = line.strip()
-                        if line and line != "v0" and not line.isdigit() and not re.fullmatch(r'[a-fA-F0-9]{32}', line):
+                        if line and line != "v0" and not line.isdigit() and not self.REGEX_MANIFEST_HASH.fullmatch(line):
                             marked_install_files.append(line)
                             if i + 1 < len(rbx_lines): rbx_hash_dict[line] = rbx_lines[i + 1].strip()
-                    if submit_status: submit_status.submit("[BUNDLE] Downloading Packages..", 40)
-                    downloaded_zip_files = []
-                    def download_install_file(args):
-                        i, file_name = args
-                        file_url = f"https://{download_server}/{starter_url}{client_version}-{file_name}"
-                        dest_path = os.path.join(installPath, file_name)
-                        printDebugMessage(debug, f"Downloading {file_name}..")
-                        down_req = requests.download(file_url, dest_path)
-                        if down_req.ok: return file_name
-                        return None
-                    status_count_1 = 0
-                    max_workers = min(6, len(marked_install_files))
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-                        futures = {executor.submit(download_install_file, (i, fn)): fn for i, fn in enumerate(marked_install_files, 1)}
-                        for future in concurrent.futures.as_completed(futures):
-                            res = future.result()
-                            if res: 
-                                downloaded_zip_files.append(res)
-                                status_count_1 += 1 
-                                if submit_status: submit_status.submit(f"[BUNDLE] Downloading Packages.. ({status_count_1}/{len(marked_install_files)})", 40 + int((status_count_1 / len(marked_install_files)) * 10))
-                            else: 
-                                printErrorMessage("Unable to install Roblox due to a download error.")
-                                if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to install Roblox due to a download error.", 80)
-                                if os.path.exists(installPath): shutil.rmtree(installPath, ignore_errors=True)
-                                return {"success": False}
-                    if verify:
-                        status_count_2 = 0
-                        if submit_status: submit_status.submit("[BUNDLE] Verifying Packages..", 50)
-                        def verify_single_file(file_name):
-                            expected_hash = rbx_hash_dict.get(file_name)
-                            if expected_hash:
-                                calculated_hash = self.calculateRobloxHash(os.path.join(installPath, file_name))
-                                return calculated_hash == expected_hash
-                            return False
-                        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
-                            future_to_file = {executor.submit(verify_single_file, fn): fn for fn in downloaded_zip_files}
-                            for future in concurrent.futures.as_completed(future_to_file):
-                                if not future.result():
-                                    printErrorMessage("Unable to install Roblox due to a verification error.")
-                                    if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to install Roblox due to a verification error.", 80)
-                                    if os.path.exists(installPath): shutil.rmtree(installPath, ignore_errors=True)
-                                    return {"success": False}
-                                else:
-                                    status_count_2 += 1
-                                    if submit_status: submit_status.submit(f"[BUNDLE] Verifying Packages.. ({status_count_2}/{len(downloaded_zip_files)})", 50 + int((status_count_2 / len(downloaded_zip_files)) * 10))
-                    if submit_status: submit_status.submit(f"[BUNDLE] Installing Packages..", 60)
-                    status_count_3  = 0
-                    def extract_install_file(file_name):
-                        nonlocal status_count_3
-                        export_destination = "/"
-                        if studio and roblox_studio_bundle_files.get(file_name): export_destination = roblox_studio_bundle_files.get(file_name)
-                        elif not studio and roblox_bundle_files.get(file_name): export_destination = roblox_bundle_files.get(file_name)
-                        target_dir = f'{installPath}{export_destination}'
-                        makedirs(target_dir)
-                        if file_name.endswith(".zip"):
-                            zip_path = os.path.join(installPath, file_name)
-                            zip_extract = pip_class.unzipFile(zip_path, target_dir)
-                            if zip_extract.returncode == 0: os.path.exists(zip_path) and os.remove(zip_path)
-                        if file_name == "WebView2RuntimeInstaller.zip": self.installWebView2Runtime(os.path.join(installPath, "WebView2RuntimeInstaller", "MicrosoftEdgeWebview2Setup.exe"), debug=debug)
-                        status_count_3 += 1
-                        if submit_status: submit_status.submit(f"[BUNDLE] Installing Packages.. ({status_count_3}/{len(downloaded_zip_files)})", 60 + int((status_count_3 / len(downloaded_zip_files)) * 40))
-                        return True
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-                        futures = [executor.submit(extract_install_file, fn) for fn in downloaded_zip_files]
-                        concurrent.futures.wait(futures)
-                    with open(os.path.join(installPath, "RobloxVersion.json"), "w", encoding="utf-8") as f: json.dump({"ClientVersion": cur_vers.get("client_version", "version-000000000000"), "AppVersion": cur_vers.get("hash", "0.000.0.0000000")}, f, indent=4)
+                    if self.__main_os__ == "Windows" and "WebView2RuntimeInstaller.zip" in marked_install_files:
+                        wv2_ver = self._getInstalledWebView2Version()
+                        if wv2_ver:
+                            marked_install_files.remove("WebView2RuntimeInstaller.zip")
+                            printDebugMessage(debug, f"WebView2 (vers: {wv2_ver}) is currently installed!")
+                    total_files = len(marked_install_files)
+                    if total_files > 0:
+                        if submit_status: submit_status.submit("[BUNDLE] Installing Packages..", 40)
+                        bundle_map = roblox_studio_bundle_files if studio else roblox_bundle_files
+                        progress_lock = threading.Lock()
+                        cancel_event = threading.Event()
+                        completed_count = 0
+                        error_kind = None
+                        def process_single_file(file_name):
+                            nonlocal completed_count, error_kind
+                            if cancel_event.is_set(): return False
+                            file_url = f"https://{download_server}/{starter_url}{client_version}-{file_name}"
+                            dest_path = os.path.join(tmp_dir, file_name)
+                            printDebugMessage(debug, f"Downloading {file_name}..")
+                            down_req = requests.download(file_url, dest_path)
+                            if not down_req or not down_req.ok:
+                                with progress_lock:
+                                    if error_kind is None: error_kind = "download"
+                                cancel_event.set()
+                                return False
+                            if cancel_event.is_set(): return False
+                            if verify:
+                                expected_hash = rbx_hash_dict.get(file_name)
+                                if not expected_hash or self.calculateRobloxHash(dest_path) != expected_hash:
+                                    with progress_lock:
+                                        if error_kind is None: error_kind = "verify"
+                                    cancel_event.set()
+                                    return False
+                            if cancel_event.is_set(): return False
+                            export_destination = bundle_map.get(file_name, "/")
+                            final_target_dir = f'{installPath}{export_destination}'
+                            makedirs(final_target_dir)
+                            if file_name.endswith(".zip"):
+                                zip_extract = pip_class.unzipFile(dest_path, final_target_dir)
+                                if zip_extract.returncode == 0 and os.path.exists(dest_path): os.remove(dest_path)
+                            if file_name == "WebView2RuntimeInstaller.zip":
+                                self.installWebView2Runtime(os.path.join(final_target_dir, "WebView2RuntimeInstaller", "MicrosoftEdgeWebview2Setup.exe"), debug=debug)
+                            with progress_lock:
+                                completed_count += 1
+                                if submit_status: submit_status.submit(f"[BUNDLE] Installing Packages.. ({completed_count}/{total_files})", 40 + int((completed_count / total_files) * 60))
+                            return True
+                        max_workers = min(6, total_files)
+                        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+                            futures = [executor.submit(process_single_file, fn) for fn in marked_install_files]
+                            for future in concurrent.futures.as_completed(futures):
+                                ok = future.result()
+                                if not ok:
+                                    cancel_event.set()
+                                    for f in futures: f.cancel()
+                                    break
+                        if error_kind == "download":
+                            printErrorMessage("Unable to install Roblox due to a download error.")
+                            if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to install Roblox due to a download error.", 80)
+                            if os.path.exists(installPath): shutil.rmtree(installPath, ignore_errors=True)
+                            return {"success": False}
+                        elif error_kind == "verify":
+                            printErrorMessage("Unable to install Roblox due to a verification error.")
+                            if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Unable to install Roblox due to a verification error.", 80)
+                            if os.path.exists(installPath): shutil.rmtree(installPath, ignore_errors=True)
+                            return {"success": False}
+                    with open(os.path.join(installPath, "RobloxVersion.json"), "w", encoding="utf-8") as f: json.dump({"ClientVersion": client_version, "AppVersion": cur_vers.get("hash", "0.000.0.0000000")}, f, indent=4)
                     with open(os.path.join(installPath, "AppSettings.xml"), "w", encoding="utf-8") as f: f.write('<?xml version="1.0" encoding="UTF-8"?><Settings><ContentFolder>content</ContentFolder><BaseUrl>https://www.roblox.com</BaseUrl></Settings>')
                     if submit_status: submit_status.submit(f"[BUNDLE] Successfully installed Roblox {client_label} Bundle!", 100)
-                    printDebugMessage(debug, f"Successfully installed Roblox {client_label} to: {installPath} [Client: {cur_vers.get('client_version')}]")
+                    printDebugMessage(debug, f"Successfully installed Roblox {client_label} to: {installPath} [Client: {client_version}]")
                     return {"success": True}
-                elif self.__main_os__ == "Darwin":
+                else:
                     zip_name = f'Roblox{"StudioApp" if studio else "Player"}.zip'
-                    arch_prefix = "arm64/" if platform.machine() == "arm64" else ""
-                    roblox_player_down = f'https://{download_server}/{starter_url}mac/{arch_prefix}{client_version}-{zip_name}'
+                    is_arm64 = (_getMachineArch() == "arm64")
+                    prefixes = []
+                    if channel and channel.lower() not in ("live", "production", ""): prefixes.append(f"channel/{channel.lower()}/")
+                    prefixes.extend(["channel/common/", ""])
+                    arch_list = ["arm64/", ""] if is_arm64 else [""]
+                    base_urls_to_test = []
+                    for arch_p in arch_list:
+                        for pref in prefixes:
+                            label = f"{pref}mac/{arch_p}{client_version}-{zip_name}"
+                            base_urls_to_test.append((label, f"https://{download_server}/{label}"))
+                    roblox_player_down = None
+                    for label, test_url in base_urls_to_test:
+                        printDebugMessage(debug, f"Testing Download URL: {test_url}")
+                        head_req = requests.head(test_url, timeout=3)
+                        if head_req and head_req.ok:
+                            roblox_player_down = test_url
+                            printDebugMessage(debug, f"Valid download found at: {label}")
+                            break
+                    if not roblox_player_down:
+                        arch_p = "arm64/" if is_arm64 else ""
+                        roblox_player_down = f'https://{download_server}/mac/{arch_p}{client_version}-{zip_name}'
+                        printDebugMessage(debug, f"Failed to find valid download link, falling back to: {roblox_player_down}")
                     if submit_status: submit_status.submit("[BUNDLE] Downloading Roblox App!", 0)
                     printDebugMessage(debug, f"Downloading {client_label} from Roblox's server: {roblox_player_down}")
                     class download_stat:
                         def submit(self, info):
                             if submit_status: submit_status.submit("[BUNDLE] Downloading Roblox App!", int((info.percent / 10) * 3))
-                    zip_dest = os.path.join(installPath, zip_name)
-                    down_req = requests.download(roblox_player_down, os.path.join(installPath, zip_name), submit_status=download_stat())
+                    zip_dest = os.path.join(tmp_dir, zip_name)
+                    down_req = requests.download(roblox_player_down, zip_dest, submit_status=download_stat(), threads=4)
                     if not down_req.ok or not os.path.exists(zip_dest):
                         printDebugMessage(debug, f"Unable to download the Roblox {client_label}.")
                         if submit_status: submit_status.submit(f"{submit_status.error()}[BUNDLE] Failed to download Roblox {client_label}.", 100)
                         if os.path.exists(appPath): shutil.rmtree(appPath, ignore_errors=True)
                         if os.path.exists(zip_dest): os.remove(zip_dest)
                         return {"success": False}
-                    if os.path.exists(os.path.join(installPath, f"Roblox{client_label}")): shutil.rmtree(os.path.join(installPath, f"Roblox{client_label}"), ignore_errors=True)
+                    old_sub_path = os.path.join(installPath, f"Roblox{client_label}")
+                    if os.path.exists(old_sub_path): shutil.rmtree(old_sub_path, ignore_errors=True)
                     if os.path.exists(appPath): shutil.rmtree(appPath, ignore_errors=True)
-                    if submit_status: submit_status.submit(f"[BUNDLE] Extracting Roblox App!", 30)
-                    printDebugMessage(debug, f"Extracting Player from Downloaded ZIP: {os.path.join(installPath, zip_name)}")
+                    makedirs(appPath)
+                    if submit_status: submit_status.submit("[BUNDLE] Extracting Roblox App!", 30)
+                    printDebugMessage(debug, f"Extracting Player from Downloaded ZIP: {zip_dest}")
                     def zip_moving(): 
-                        if submit_status: submit_status.submit(f"[BUNDLE] Moving Roblox Files!", 55)
+                        if submit_status: submit_status.submit("[BUNDLE] Moving Roblox Files!", 55)
                     zip_extract = pip_class.unzipFile(zip_dest, appPath, ["Contents"], [f"Roblox{client_label}.app/Contents/*"], moving_file_func=zip_moving)
                     if zip_extract.returncode == 0:
                         if submit_status: submit_status.submit(f"[BUNDLE] Cleaning up {client_label}!", 80)
@@ -1686,84 +2162,72 @@ class Handler:
             if submit_status: submit_status.submit(f"{submit_status.error()}[INSTALL] Unable to download and install Roblox Bundle!", 100)
             return {"success": False}
     def uninstallRoblox(self, studio: bool=False, clearUserData: bool=True, debug: bool=False):
-        if self.getIfRobloxIsOpen(studio=studio):
-            self.endRoblox(studio=studio)
+        self.clearCache()
+        open_procs = self.getRobloxProcesses(studio=studio, include_create_time=False)
+        if open_procs:
+            self._killProcessList(open_procs)
             printDebugMessage(debug, "Ending Roblox Instances..")
-                
+        import shutil
         if self.__main_os__ == "Darwin":
             try:
-                if studio == True and os.path.exists(macOS_studioDir):
+                target_app = macOS_studioDir if studio else macOS_dir
+                if os.path.exists(target_app):
                     if submit_status: submit_status.submit("[UNINSTALL] Removing app..", 0)
-                    printDebugMessage(debug, "Removing Roblox Studio App from Applications..")
-                    shutil.rmtree(macOS_studioDir, ignore_errors=True)
-                elif os.path.exists(macOS_dir):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing app..", 0)
-                    printDebugMessage(debug, "Removing Roblox App from Applications..")
-                    shutil.rmtree(macOS_dir, ignore_errors=True)
-                if os.path.exists(os.path.join(user_folder, "Library", "Roblox", "OTAPatchBackups")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing OTA Patch Backups..", 20)
-                    printDebugMessage(debug, "Removing OTA Patch Backups..")
-                    shutil.rmtree(os.path.join(user_folder, "Library", "Roblox", "OTAPatchBackups"), ignore_errors=True)
-                if os.path.exists(os.path.join(user_folder, "Library", "Roblox", "placeIDEState")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Place IDE States..", 40)
-                    printDebugMessage(debug, "Removing Place IDE States..")
-                    shutil.rmtree(os.path.join(user_folder, "Library", "Roblox", "placeIDEState"), ignore_errors=True)
-                if os.path.exists(os.path.join(user_folder, "Library", "Logs", "Roblox")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Logs..", 60)
-                    printDebugMessage(debug, "Removing Roblox Logs..")
-                    shutil.rmtree(os.path.join(user_folder, "Library", "Logs", "Roblox"), ignore_errors=True)
-                if clearUserData == True and os.path.exists(os.path.join(user_folder, "Library", "Roblox")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Roblox User Data..", 80)
-                    printDebugMessage(debug, "Removing Roblox User Data..")
-                    shutil.rmtree(os.path.join(user_folder, "Library", "Roblox"), ignore_errors=True)
+                    printDebugMessage(debug, f"Removing {'Roblox Studio' if studio else 'Roblox'} App from Applications..")
+                    shutil.rmtree(target_app, ignore_errors=True)
+                rbx_lib = os.path.join(user_folder, "Library", "Roblox")
+                cleanup_steps = [
+                    (os.path.join(rbx_lib, "OTAPatchBackups"), "[UNINSTALL] Removing OTA Patch Backups..", "Removing OTA Patch Backups..", 20),
+                    (os.path.join(rbx_lib, "placeIDEState"), "[UNINSTALL] Place IDE States..", "Removing Place IDE States..", 40),
+                    (os.path.join(user_folder, "Library", "Logs", "Roblox"), "[UNINSTALL] Removing Logs..", "Removing Roblox Logs..", 60),
+                ]
+                if clearUserData: cleanup_steps.append((rbx_lib, "[UNINSTALL] Removing Roblox User Data..", "Removing Roblox User Data..", 80))
+                for path, status_msg, dbg_msg, pct in cleanup_steps:
+                    if os.path.exists(path):
+                        if submit_status: submit_status.submit(status_msg, pct)
+                        printDebugMessage(debug, dbg_msg)
+                        shutil.rmtree(path, ignore_errors=True)
                 if submit_status: submit_status.submit("[UNINSTALL] Successfully uninstalled Roblox!", 100)
             except Exception as e: printErrorMessage(f"Something went wrong deleting Roblox: {str(e)}")
         elif self.__main_os__ == "Windows":
             try:
-                for i in os.listdir(f"{windows_versions_dir}"):
-                    if os.path.isdir(os.path.join(windows_versions_dir, i)) and os.path.exists(os.path.join(windows_versions_dir, i, "RobloxPlayerBeta.exe")):
-                        if submit_status: submit_status.submit("[UNINSTALL] Removing app..", 0)
-                        printDebugMessage(debug, "Removing Roblox App from System..")
-                        shutil.rmtree(os.path.join(windows_versions_dir, i), ignore_errors=True)
-                if os.path.exists(os.path.join(windows_dir, "OTAPatchBackups")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing OTA Patch Backups..", 45)
-                    printDebugMessage(debug, "Removing OTA Patch Backups..")
-                    shutil.rmtree(os.path.join(windows_dir, "OTAPatchBackups"), ignore_errors=True)
-                if os.path.exists(os.path.join(windows_dir, "placeIDEState")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Place IDE States..", 60)
-                    printDebugMessage(debug, "Removing Place IDE States..")
-                    shutil.rmtree(os.path.join(windows_dir, "placeIDEState"), ignore_errors=True)
-                if os.path.exists(os.path.join(windows_dir, "Downloads", "roblox-player")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Roblox Downloads..", 75)
-                    printDebugMessage(debug, "Removing Downloads..")
-                    shutil.rmtree(os.path.join(windows_dir, "Downloads", "roblox-player"), ignore_errors=True)
-                if os.path.exists(os.path.join(windows_dir, "UniversalApp")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Universe App..", 85)
-                    printDebugMessage(debug, "Removing Universal App..")
-                    shutil.rmtree(os.path.join(windows_dir, "UniversalApp"), ignore_errors=True)
-                if os.path.exists(os.path.join(windows_dir, "logs")):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Logs..", 90)
-                    printDebugMessage(debug, "Removing Roblox Logs..")
-                    shutil.rmtree(os.path.join(windows_dir, "logs"), ignore_errors=True)
-                if clearUserData == True and os.path.exists(windows_dir):
-                    if submit_status: submit_status.submit("[UNINSTALL] Removing Roblox User Data..", 95)
-                    printDebugMessage(debug, "Removing Roblox User Data..")
-                    shutil.rmtree(windows_dir, ignore_errors=True)
+                proc_name = self.getRobloxProcessName(studio=studio)
+                if os.path.isdir(windows_versions_dir):
+                    with os.scandir(windows_versions_dir) as entries:
+                        for entry in entries:
+                            if entry.is_dir() and os.path.exists(os.path.join(entry.path, proc_name)):
+                                if submit_status: submit_status.submit("[UNINSTALL] Removing app..", 0)
+                                printDebugMessage(debug, "Removing Roblox App from System..")
+                                shutil.rmtree(entry.path, ignore_errors=True)
+                cleanup_steps = [
+                    (os.path.join(windows_dir, "OTAPatchBackups"), "[UNINSTALL] Removing OTA Patch Backups..", "Removing OTA Patch Backups..", 45),
+                    (os.path.join(windows_dir, "placeIDEState"), "[UNINSTALL] Removing Place IDE States..", "Removing Place IDE States..", 60),
+                    (os.path.join(windows_dir, "Downloads", "roblox-player"), "[UNINSTALL] Removing Roblox Downloads..", "Removing Downloads..", 75),
+                    (os.path.join(windows_dir, "UniversalApp"), "[UNINSTALL] Removing Universe App..", "Removing Universal App..", 85),
+                    (os.path.join(windows_dir, "logs"), "[UNINSTALL] Removing Logs..", "Removing Roblox Logs..", 90),
+                ]
+                if clearUserData: cleanup_steps.append((windows_dir, "[UNINSTALL] Removing Roblox User Data..", "Removing Roblox User Data..", 95))
+                for path, status_msg, dbg_msg, pct in cleanup_steps:
+                    if os.path.exists(path):
+                        if submit_status: submit_status.submit(status_msg, pct)
+                        printDebugMessage(debug, dbg_msg)
+                        shutil.rmtree(path, ignore_errors=True)
                 if submit_status: submit_status.submit("[UNINSTALL] Successfully uninstalled Roblox!", 100)
             except Exception as e: printErrorMessage(f"Something went wrong starting Roblox Installer: {str(e)}")
         else:
             self.unsupportedFunction()
             if submit_status: submit_status.submit(f"{submit_status.error()}[INSTALL] Roblox Manager is only supported for macOS and Windows.", 100)
-    def reinstallRoblox(self, studio: bool=False, debug: bool=False, clearUserData: bool=True, disableRobloxAutoOpen: bool=False, copyRobloxInstallerPath: str="", downloadInstaller: bool=False, downloadToken: str=None):
-        if self.__main_os__ == "Darwin" or self.__main_os__ == "Windows":
-            client_label = "Studio" if studio == True else "Player"
-            if self.getIfRobloxIsOpen(studio=studio):
-                self.endRoblox(studio=studio)
+    def reinstallRoblox(self, studio: bool=False, debug: bool=False, clearUserData: bool=True, disableRobloxAutoOpen: bool=False, copyRobloxInstallerPath: str="", downloadInstaller: bool=False, downloadToken: typing.Optional[str]=None):
+        if self.__main_os__ in ("Darwin", "Windows"):
+            client_label = "Studio" if studio else "Player"
+            open_procs = self.getRobloxProcesses(studio=studio, include_create_time=False)
+            if open_procs:
+                self._killProcessList(open_procs)
                 printDebugMessage(debug, f"Ending Roblox {client_label} Instances..")
             channel = "LIVE"
-            if downloadInstaller == True:
+            if downloadInstaller:
                 channel_res = self.getCurrentClientVersion(studio=studio)
-                if channel_res.get("success") == True: channel = channel_res.get("channel", "LIVE")           
+                if channel_res.get("success"): channel = channel_res.get("channel", "LIVE")           
             if submit_status: submit_status.submit(f"Uninstalling Roblox {client_label}", 0)
             self.uninstallRoblox(studio=studio, debug=debug, clearUserData=clearUserData)
             if submit_status: submit_status.submit(f"Installing Roblox {client_label}", 50)
@@ -1779,80 +2243,97 @@ class Handler:
         global windows_dir, windows_versions_dir, windows_player_folder_name, windows_studio_folder_name
         org_macOS_dir, org_macOS_studioDir, org_macOS_beforeClientServices, org_macOS_installedPath = macOS_dir, macOS_studioDir, macOS_beforeClientServices, macOS_installedPath
         org_windows_dir, org_windows_versions_dir, org_windows_player_folder_name, org_windows_studio_folder_name = windows_dir, windows_versions_dir, windows_player_folder_name, windows_studio_folder_name
-        macOS_dir = os.path.join(getInstallableApplicationsFolder(), "Roblox.app")
-        macOS_studioDir = os.path.join(getInstallableApplicationsFolder(), "RobloxStudio.app")
+        app_folder = getInstallableApplicationsFolder()
+        macOS_dir = os.path.join(app_folder, "Roblox.app")
+        macOS_studioDir = os.path.join(app_folder, "RobloxStudio.app")
         macOS_beforeClientServices = os.path.join("Contents", "MacOS")
-        macOS_installedPath = os.path.join(getInstallableApplicationsFolder())
-        windows_dir = os.path.join(os.getenv('LOCALAPPDATA') if os.getenv('LOCALAPPDATA') else "", "Roblox")
+        macOS_installedPath = os.path.join(app_folder)
+        windows_dir = os.path.join(_local_appdata or "", "Roblox")
         windows_versions_dir = os.path.join(windows_dir, "Versions")
         windows_player_folder_name = ""
         windows_studio_folder_name = ""
         return CustomizableVariables(org_macOS_dir, org_macOS_studioDir, org_macOS_beforeClientServices, org_macOS_installedPath, org_windows_dir, org_windows_versions_dir, org_windows_player_folder_name, org_windows_studio_folder_name)
     def calculateRobloxHash(self, file_path: str):
+        import hashlib
         try:
             with open(file_path, "rb") as f:
+                if hasattr(hashlib, "file_digest"): return hashlib.file_digest(f, "md5").hexdigest()
                 hasher = hashlib.md5()
-                chunk = f.read(8192)
-                while chunk: 
+                while True:
+                    chunk = f.read(1048576)
+                    if not chunk: break
                     hasher.update(chunk)
-                    chunk = f.read(8192)
-            return hasher.hexdigest()
+                return hasher.hexdigest()
         except Exception: return None
     def closeRobloxAfterInstaller(self, studio: bool=False, debug: bool=False, submit_status=None):
         for i in range(15):
             printDebugMessage(debug, f"Waited: {i}/15 seconds")
             if submit_status: submit_status.submit("[INSTALL] Awaiting Roblox to Close..", 90)
-            if self.getIfRobloxIsOpen(studio=studio):
-                self.endRoblox(studio=studio)
+            open_procs = self.getRobloxProcesses(studio=studio, include_create_time=False)
+            if open_procs:
+                self._killProcessList(open_procs)
                 break
             time.sleep(1)
-    def installWebView2Runtime(self, exe_path: str, debug: bool=False):
-        if self.__main_os__ != "Windows": return
+    def _getInstalledWebView2Version(self) -> typing.Optional[str]:
+        if self.__main_os__ != "Windows": return None
         try:
-            reg_sets = [
-                (win32con.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0),
-                (win32con.HKEY_CURRENT_USER, "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0)
-            ]
+            w_api = _getWin32Module("win32api")
+            w_con = _getWin32Module("win32con")
             if pip_class.getIf32BitWindows():
                 reg_sets = [
-                    (win32con.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", win32con.KEY_WOW64_64KEY),
-                    (win32con.HKEY_CURRENT_USER, "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0)
+                    (w_con.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", w_con.KEY_WOW64_64KEY),
+                    (w_con.HKEY_CURRENT_USER, "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0)
                 ]
-            vers = None
+            else:
+                reg_sets = [
+                    (w_con.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0),
+                    (w_con.HKEY_CURRENT_USER, "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0)
+                ]
             for hive, path, view in reg_sets:
                 try:
-                    reg_key = win32api.RegOpenKeyEx(hive, path, 0, win32con.KEY_READ | view)
-                    version, _ = win32api.RegQueryValueEx(reg_key, "pv")
-                    win32api.RegCloseKey(reg_key)
-                    vers = version
+                    reg_key = w_api.RegOpenKeyEx(hive, path, 0, w_con.KEY_READ | view)
+                    version, _ = w_api.RegQueryValueEx(reg_key, "pv")
+                    w_api.RegCloseKey(reg_key)
+                    if version: return version
                 except Exception: pass
-            if vers: printDebugMessage(debug, f"WebView2 (vers: {vers}) is currently installed!")
-            else: raise Exception("oranges!!")
-        except Exception:
-            try:
-                web2_res = subprocess.run([exe_path, "/silent", "/install"])
-                if web2_res.returncode == 0: printDebugMessage(debug, f"WebView2 has been installed successfully!")
-                elif web2_res.returncode == 2147747880:  printDebugMessage(debug, f"WebView2 is currently installed!")
-                else: printErrorMessage(f"WebView2 has failed to be installed! Code: {web2_res.returncode}")
-            except Exception as e: printErrorMessage(f"WebView2 has failed to be installed! Exception: {str(e)}")
+        except Exception: pass
+        return None
+    def installWebView2Runtime(self, exe_path: str, debug: bool=False):
+        if self.__main_os__ != "Windows": return
+        vers = self._getInstalledWebView2Version()
+        if vers:
+            printDebugMessage(debug, f"WebView2 (vers: {vers}) is currently installed!")
+            return
+        try:
+            import subprocess
+            web2_res = subprocess.run([exe_path, "/silent", "/install"])
+            if web2_res.returncode == 0: printDebugMessage(debug, "WebView2 has been installed successfully!")
+            elif web2_res.returncode == 2147747880: printDebugMessage(debug, "WebView2 is currently installed!")
+            else: printErrorMessage(f"WebView2 has failed to be installed! Code: {web2_res.returncode}")
+        except Exception as e: printErrorMessage(f"WebView2 has failed to be installed! Exception: {str(e)}")
     def getBestRobloxDownloadServer(self): return self.optimal_download_location
     
     # Launcher
-    def openRoblox(self, studio: bool=False, forceQuit: bool=False, startData: typing.List[str]="", debug: bool=False, attachInstance: bool=False, allowRobloxOtherLogDebug: bool=False, mainLogFile: str="", oneThreadedInstance: bool=True) -> "RobloxInstance | None":
+    def openRoblox(self, studio: bool=False, forceQuit: bool=False, startData: typing.Union[typing.List[str], str]="", debug: bool=False, attachInstance: bool=False, allowRobloxOtherLogDebug: bool=False, mainLogFile: str="", oneThreadedInstance: bool=True) -> typing.Optional["RobloxInstance"]:
         if self.__main_os__ not in ("Darwin", "Windows"):
             self.unsupportedFunction()
             return
-        client_label = "Studio" if studio == True else "Player"
-        if forceQuit and self.getIfRobloxIsOpen(studio=studio):
-            printDebugMessage(debug, f"Ending {client_label} Instances..")
-            self.endRoblox(studio=studio)
+        client_label = "Studio" if studio else "Player"
+        if forceQuit:
+            open_procs = self.getRobloxProcesses(studio=studio, include_create_time=False)
+            if open_procs:
+                printDebugMessage(debug, f"Ending {client_label} Instances..")
+                self._killProcessList(open_procs)
         printDebugMessage(debug, "Applying App Storage Patch..")
         self.applyAppStoragePatch()
         printDebugMessage(debug, "Preparing for Launch..")
         if not startData: startData = []
-        elif isinstance(startData, str): startData = shlex.split(startData)
+        elif isinstance(startData, str):
+            import shlex
+            startData = shlex.split(startData)
         startData = [item for item in startData if item]
         success = False
+        import subprocess
         if self.__main_os__ == "Darwin":
             tar_dir = macOS_studioDir if studio else macOS_dir
             com = ["/usr/bin/open"]
@@ -1873,32 +2354,31 @@ class Handler:
             success = (a.pid is not None)
         if not success or not attachInstance: return None
         time.sleep(1 if self.__main_os__ == "Windows" else 2)
-        if not self.getIfRobloxIsOpen(studio=studio): return None
         cur_open_pid = self.getLatestOpenedRobloxPid(studio=studio)
         if not cur_open_pid: return None
+        psutil_mod = _getPsutil()
+        cur_open_pid_int = int(cur_open_pid) if cur_open_pid.isdigit() else -1
         test_instance = RobloxInstance(
             self, pid=cur_open_pid, studio=studio, debug_mode=False, 
             allow_other_logs=allowRobloxOtherLogDebug, await_log_creation=False, 
-            one_threaded=oneThreadedInstance
+            one_threaded=oneThreadedInstance, start_watchdog=False
         )
-        start_time = datetime.datetime.now(tz=datetime.timezone.utc).timestamp()
-        while not test_instance.ended_process:
+        start_time = time.time()
+        while cur_open_pid_int == -1 or psutil_mod.pid_exists(cur_open_pid_int):
             if len(test_instance.getWindowsOpened()) > 0:
                 time.sleep(5)
                 if len(test_instance.getWindowsOpened()) > 0: break  
-            if datetime.datetime.now(tz=datetime.timezone.utc).timestamp() > start_time + 20: break
+            if time.time() > start_time + 20: break
             time.sleep(0.5)
-        test_instance.requestThreadClosing()
-        if self.getIfRobloxIsOpen(studio=studio):
-            final_pid = self.getLatestOpenedRobloxPid(studio=studio)
-            if final_pid:
-                kwargs = {
-                    "pid": final_pid, "studio": studio, "log_file": mainLogFile, 
-                    "debug_mode": debug, "allow_other_logs": allowRobloxOtherLogDebug, 
-                    "await_log_creation": True, "one_threaded": oneThreadedInstance
-                }
-                if self.__main_os__ == "Windows": kwargs["created_mutex"] = False 
-                return RobloxInstance(self, **kwargs)
+        final_pid = self.getLatestOpenedRobloxPid(studio=studio)
+        if final_pid:
+            kwargs = {
+                "pid": final_pid, "studio": studio, "log_file": mainLogFile, 
+                "debug_mode": debug, "allow_other_logs": allowRobloxOtherLogDebug, 
+                "await_log_creation": True, "one_threaded": oneThreadedInstance
+            }
+            if self.__main_os__ == "Windows": kwargs["created_mutex"] = False 
+            return RobloxInstance(self, **kwargs)
     def getServerInformation(self, placeId: int, jobId: str, debug: bool=False):
         "Server information is sourced from RoValra's API."
         try:    
@@ -1906,99 +2386,73 @@ class Handler:
             res = requests.get(f"https://apis.rovalra.com/v1/servers/details?place_id={placeId}&server_ids={jobId}")
             if res.ok:
                 jso = res.json
-                if jso.get("servers"):
-                    identified_server = None
-                    for server in jso.get("servers"):
+                servers = jso.get("servers")
+                if servers:
+                    for server in servers:
                         if server.get("server_id") == jobId:
-                            identified_server = server
-                            break
-                    if identified_server:
-                        printDebugMessage(debug, f"Successfully got server information! URL: ({res.url})")
-                        return {"success": True, "server": identified_server}
-                    else:
-                        printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
-                        return {"success": False, "message": "Something went wrong."}
-                else:
-                    printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
-                    return {"success": False, "message": "Something went wrong."}
-            else:
-                printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
-                return {"success": False, "message": "Something went wrong."}
+                            printDebugMessage(debug, f"Successfully got server information! URL: ({res.url})")
+                            return {"success": True, "server": server}
+            printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
+            return {"success": False, "message": "Something went wrong."}
         except Exception as e:
             printDebugMessage(debug, str(e))
             return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
-    def parseRobloxLauncherURL(self, url: str=""):
-        p = url.split('+')[1:]
-        data = {}
-        for s in p:
-            if ':' in s: key, value = s.split(':', 1); data[key] = value
-        return data
-    def createRobloxLauncherURL(self, url_scheme: str="roblox", data: typing.Dict[str, str]={}): 
-        s = []
-        for i, v in data.items(): s.append(f"{i}:{v}")
-        return f"{url_scheme}:1+{'+'.join(s)}"
+    def parseRobloxLauncherURL(self, url: str=""): return dict(s.split(':', 1) for s in url.split('+')[1:] if ':' in s)
+    def createRobloxLauncherURL(self, url_scheme: str="roblox", data: typing.Optional[typing.Dict[str, str]]=None):
+        if not data: data = {}
+        return f"{url_scheme}:1+{'+'.join(f'{k}:{v}' for k, v in data.items())}"
         
     # Settings 
     def getRobloxAppSettings(self):
-        appStorage = {}
-        if self.__main_os__ == "Darwin":
-            try:
-                if os.path.exists(os.path.join(user_folder, "Library", "Roblox", "LocalStorage", "appStorage.json")): 
-                    with open(os.path.join(user_folder, "Library", "Roblox", "LocalStorage", "appStorage.json"), "r", encoding="utf-8") as f: appStorage = json.load(f)
-            except Exception: appStorage = {}
-        elif self.__main_os__ == "Windows":
-            try:
-                if os.path.exists(os.path.join(windows_dir, "LocalStorage", "appStorage.json")): 
-                    with open(os.path.join(windows_dir, "LocalStorage", "appStorage.json"), "r", encoding="utf-8") as f: appStorage = json.load(f)
-            except Exception: appStorage = {}
+        if self.__main_os__ == "Darwin": p = os.path.join(user_folder, "Library", "Roblox", "LocalStorage", "appStorage.json")
+        elif self.__main_os__ == "Windows": p = os.path.join(windows_dir, "LocalStorage", "appStorage.json")
         else:
             self.unsupportedFunction()
             return {"success": False, "message": "OS not compatible."}
+        appStorage = {}
+        try:
+            if os.path.exists(p):
+                with open(p, "r", encoding="utf-8") as f: appStorage = json.load(f)
+        except Exception: appStorage = {}
+        user_id_str = appStorage.get("UserId")
+        app_cfg = appStorage.get("AppConfiguration")
+        exp_cache = appStorage.get("ExperimentCache")
+        pol_resp = appStorage.get("PolicyServiceHttpResponse")
         return {
             "success": True, 
             "loggedInUser": {
-                "id": int(appStorage.get("UserId")) if (isinstance(appStorage.get("UserId"), str) and appStorage.get("UserId").isdigit()) else None,
+                "id": int(user_id_str) if (isinstance(user_id_str, str) and user_id_str.isdigit()) else None,
                 "name": appStorage.get("Username"),
-                "under13": appStorage.get("IsUnder13")=="true",
+                "under13": appStorage.get("IsUnder13") == "true",
                 "displayName": appStorage.get("DisplayName"),
                 "countryCode": appStorage.get("CountryCode"),
                 "membership": appStorage.get("Membership"),
-                "membershipActive": not (appStorage.get("Membership")=="0"),
+                "membershipActive": appStorage.get("Membership") != "0",
                 "theme": appStorage.get("AuthenticatedTheme")
             },
             "outputDeviceGUID": appStorage.get("SelectedOutputDeviceGuid"),
             "robloxLocaleId": appStorage.get("RobloxLocaleId"),
             "browerTrackerId": appStorage.get("BrowserTrackerId"),
-            "appConfiguration": json.loads(appStorage.get("AppConfiguration")) if appStorage.get("AppConfiguration") else {},
-            "experimentCache": json.loads(appStorage.get("ExperimentCache")) if appStorage.get("ExperimentCache") else {},
-            "policyServiceResponse": json.loads(appStorage.get("PolicyServiceHttpResponse")) if appStorage.get("PolicyServiceHttpResponse") else {}
+            "appConfiguration": json.loads(app_cfg) if app_cfg else {},
+            "experimentCache": json.loads(exp_cache) if exp_cache else {},
+            "policyServiceResponse": json.loads(pol_resp) if pol_resp else {}
         }
     def applyAppStoragePatch(self):
         try:
-            appStorage = {}
-            p = None
-            if self.__main_os__ == "Darwin":
-                try:
-                    p = os.path.join(user_folder, "Library", "Roblox", "LocalStorage", "appStorage.json")
-                    if os.path.exists(p): 
-                        with open(p, "r", encoding="utf-8") as f: appStorage = json.load(f)
-                except Exception: appStorage = {}
-            elif self.__main_os__ == "Windows":
-                try: p = os.path.join(windows_dir, "LocalStorage", "appStorage.json")
-                except Exception: appStorage = {}
+            if self.__main_os__ == "Darwin": p = os.path.join(user_folder, "Library", "Roblox", "LocalStorage", "appStorage.json")
+            elif self.__main_os__ == "Windows": p = os.path.join(windows_dir, "LocalStorage", "appStorage.json")
             else:
                 self.unsupportedFunction()
                 return {"success": False, "message": "OS not compatible."}
             if p and os.path.exists(p): 
                 with open(p, "r", encoding="utf-8") as f: appStorage = json.load(f)
-                appStorage["_UpdateControllerCacheJsonPayload"] = appStorage.get("UpdateControllerCacheJsonPayload", "")
-                if appStorage.get("UpdateControllerCacheJsonPayload"): appStorage.pop("UpdateControllerCacheJsonPayload")
-                with open(p, "w", encoding="utf-8") as f: json.dump(appStorage, f)
-            return {"success": True, "message": f"App Storage Patch Success!"}
-        except Exception as e:
-            return {"success": False, "message": f"Exception occurred: {str(e)}"}
+                if "UpdateControllerCacheJsonPayload" in appStorage or "_UpdateControllerCacheJsonPayload" not in appStorage:
+                    appStorage["_UpdateControllerCacheJsonPayload"] = appStorage.pop("UpdateControllerCacheJsonPayload", "")
+                    with open(p, "w", encoding="utf-8") as f: json.dump(appStorage, f)
+            return {"success": True, "message": "App Storage Patch Success!"}
+        except Exception as e: return {"success": False, "message": f"Exception occurred: {str(e)}"}
     def installFastFlags(self, fflags: dict, studio: bool=False, askForPerms: bool=False, merge: bool=True, flat: bool=False, endRobloxInstances: bool=True, debug: bool=False, main: bool=False):
-        is_main = __name__ == "__main__" or main == True
+        is_main = __name__ == "__main__" or main is True
         app_name = "Roblox Studio" if studio else "Roblox"
         if self.__main_os__ not in ("Darwin", "Windows"):
             self.unsupportedFunction()
@@ -2046,6 +2500,8 @@ class Handler:
                 makedirs(dir_name)
                 if is_main: printSuccessMessage(f"Created {dir_name}..")
             elif is_main: printWarnMessage("Client Settings is already created. Skipping Folder Creation..")
+        obx_plist_data = None
+        obx_plist_path = None
         if merge:
             if is_main: printMainMessage("Reading Previous Configurations..")
             elif submit_status: submit_status.submit("[FFLAGS] Merging Possible Configurations..", 45)
@@ -2053,15 +2509,19 @@ class Handler:
                 merge_json = {}
                 flag_key = "EFlagRobloxStudioFlags" if studio else "EFlagRobloxPlayerFlags"
                 if is_main and orangeblox_mode and self.__main_os__ == "Darwin":
-                    pref_path = os.path.join(os.path.expanduser("~"), "Library", "Preferences", "dev.efaz.orangeblox.plist")
-                    if os.path.exists(pref_path): merge_json = plist_class.readPListFile(pref_path).get("Configuration", {})
+                    obx_plist_path = os.path.join(getUserFolder(), "Library", "Preferences", "dev.efaz.orangeblox.plist")
+                    if os.path.exists(obx_plist_path):
+                        obx_plist_data = plist_class.readPListFile(obx_plist_path)
+                        merge_json = obx_plist_data.get("Configuration", {})
                     if flag_key not in merge_json: merge_json[flag_key] = {}
                     merge_json[flag_key].update(fflags)
                     fflags = merge_json
-                elif is_main and orangeblox_mode and self.__main_os__ == "Windows" and os.path.exists("Configuration.json"):
-                    with open("Configuration.json", "rb") as f: raw_data = f.read()
+                elif is_main and orangeblox_mode and self.__main_os__ in ("Windows",) and os.path.exists(os.path.join(cur_path, "Configuration.json")):
+                    with open(os.path.join(cur_path, "Configuration.json"), "rb") as f: raw_data = f.read()
                     try: merge_json = json.loads(raw_data)
-                    except Exception: merge_json = json.loads(zlib.decompress(raw_data))
+                    except Exception:
+                        import zlib
+                        merge_json = json.loads(zlib.decompress(raw_data))
                     if flag_key not in merge_json: merge_json[flag_key] = {}
                     merge_json[flag_key].update(fflags)
                     fflags = merge_json
@@ -2078,12 +2538,14 @@ class Handler:
         elif submit_status: submit_status.submit("[FFLAGS] Saving Configuration..", 50)
         saved_path = set_location
         if is_main and orangeblox_mode and self.__main_os__ == "Darwin":
-            pref_path = os.path.join(os.path.expanduser("~"), "Library", "Preferences", "dev.efaz.orangeblox.plist")
-            app_config = plist_class.readPListFile(pref_path) if os.path.exists(pref_path) else {}
+            pref_path = obx_plist_path or os.path.join(getUserFolder(), "Library", "Preferences", "dev.efaz.orangeblox.plist")
+            if obx_plist_data is not None: app_config = obx_plist_data
+            else: app_config = plist_class.readPListFile(pref_path) if os.path.exists(pref_path) else {}
             app_config["Configuration"] = fflags
             plist_class.writePListFile(pref_path, app_config, binary=True)
             saved_path = pref_path
-        elif is_main and orangeblox_mode and self.__main_os__ == "Windows" and os.path.exists("Configuration.json"):
+        elif is_main and orangeblox_mode and self.__main_os__ in ("Windows",) and os.path.exists(os.path.join(cur_path, "Configuration.json")):
+            import zlib
             data_in_string = zlib.compress(json.dumps(fflags).encode('utf-8'))
             saved_path = os.path.join(cur_path, "Configuration.json")
             with open(saved_path, "wb") as f: f.write(data_in_string)
@@ -2111,28 +2573,28 @@ class Handler:
         flags_final = {}
         if self.__main_os__ == "Darwin":
             base_dir = macOS_studioDir if studio else macOS_dir
-            client_settings_dir = os.path.join(base_dir, macOS_beforeClientServices, "ClientSettings")
-            settings_file = os.path.join(client_settings_dir, "ClientAppSettings.json")
             roblox_dir = os.path.join(base_dir, macOS_beforeClientServices)
         elif self.__main_os__ == "Windows":
             roblox_dir = self.getRobloxInstallFolder(studio=studio)
             if not roblox_dir: return {}
-        client_settings_dir = os.path.join(roblox_dir, "ClientSettings")
-        settings_file = os.path.join(client_settings_dir, "ClientAppSettings.json")
+        client_settings_dir = os.path.join(roblox_dir, "ClientSettings") if roblox_dir else None
+        settings_file = os.path.join(client_settings_dir, "ClientAppSettings.json") if client_settings_dir else None
         if not orangeblox_mode and client_settings_dir and not os.path.exists(client_settings_dir): makedirs(client_settings_dir)
         if orangeblox_mode:
             try:
                 merge_json = {}
                 if self.__main_os__ == "Darwin":
-                    pref_path = os.path.join(os.path.expanduser("~"), "Library", "Preferences", "dev.efaz.orangeblox.plist")
+                    pref_path = os.path.join(getUserFolder(), "Library", "Preferences", "dev.efaz.orangeblox.plist")
                     if os.path.exists(pref_path):
                         app_configuration = plist_class.readPListFile(pref_path)
                         merge_json = app_configuration.get("Configuration", {})
-                elif self.__main_os__ == "Windows" and os.path.exists("Configuration.json"):
+                elif self.__main_os__ in ("Windows",) and os.path.exists(os.path.join(cur_path, "Configuration.json")):
                     printMainMessage("Reading Previous Configurations..")
-                    with open("Configuration.json", "rb") as f: raw_data = f.read()
+                    with open(os.path.join(cur_path, "Configuration.json"), "rb") as f: raw_data = f.read()
                     try: merge_json = json.loads(raw_data)
-                    except Exception: merge_json = json.loads(zlib.decompress(raw_data).decode("utf-8", errors="ignore"))
+                    except Exception:
+                        import zlib
+                        merge_json = json.loads(zlib.decompress(raw_data).decode("utf-8", errors="ignore"))
                 flag_key = "EFlagRobloxStudioFlags" if studio else "EFlagRobloxPlayerFlags"
                 flags_final = merge_json.get(flag_key, {})
             except Exception as e: printErrorMessage(f"Something went wrong while trying to generate a merged JSON: {str(e)}")
@@ -2143,45 +2605,51 @@ class Handler:
             except Exception as e: printErrorMessage(f"Something went wrong while trying to generate a merged JSON: {str(e)}")
         return flags_final
     def installGlobalBasicSettings(self, globalsettings: dict, studio: bool=False, askForPerms: bool=False, endRobloxInstances: bool=True, flat: bool=False, debug: bool=False):
-        if askForPerms == True:
+        if askForPerms:
             if submit_status: submit_status.submit("[GLOBALSETTINGS] Asking for permissions..", 0)
             printLog("Would you like to continue with the Roblox Fast Flag installation? (y/n)")
             printLog("WARNING! This will force-quit any open Roblox windows! Please close them in order to prevent data loss!")
-            if not (input("> ").lower() == "y"):
+            if input("> ").lower() != "y":
                 printLog("Stopped installation..")
                 return
-        roblox_app_location = ""
         if self.__main_os__ == "Darwin": roblox_app_location = os.path.join(user_folder, "Library", "Roblox")
         elif self.__main_os__ == "Windows": roblox_app_location = windows_dir
         else:
             self.unsupportedFunction()
             if submit_status: submit_status.submit(f"{submit_status.error()}[GLOBALSETTINGS] Roblox Manager is only supported for macOS and Windows.", 0)
             return  
-        if endRobloxInstances == True:
+        if endRobloxInstances:
             if submit_status: submit_status.submit("[GLOBALSETTINGS] Ending Roblox Windows..", 10)
             printDebugMessage(debug, f"Closing any open {'Roblox Studio' if studio else 'Roblox'} windows..")
             self.endRoblox(studio=studio)
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Finding Global Basic Settings..", 25)
-        file_name = None
-        for f_name in os.listdir(roblox_app_location):
-            if "GlobalBasicSettings" in f_name:
-                if studio and "_Studio" not in f_name: continue
-                file_name = f_name
-                break
-        if not file_name:
+        target_path = None
+        if os.path.isdir(roblox_app_location):
+            with os.scandir(roblox_app_location) as entries:
+                for entry in entries:
+                    if "GlobalBasicSettings" in entry.name:
+                        if studio and "_Studio" not in entry.name: continue
+                        target_path = entry.path
+                        break
+        if not target_path:
             if submit_status: submit_status.submit(f"{submit_status.error()}[GLOBALSETTINGS] Unable to find file.", 100)
             printLog("Unable to find settings file.")
             return
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Found Global Basic Settings File!", 25)
-        printDebugMessage(debug, f"Founded File Name: {file_name}")
-        target_path = os.path.join(roblox_app_location, file_name)
+        printDebugMessage(debug, f"Founded File Name: {os.path.basename(target_path)}")
         printDebugMessage(debug, "Reading Settings XML..")
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Reading XML File!", 25)
-        with open(target_path, "r", encoding="utf-8") as f: xml_contents = f.read()
+        import xml.etree.ElementTree as ET
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Finding root of file!", 30)
-        xml_original_root = ET.fromstring(xml_contents)
-        item_class = xml_original_root.find(".//Item")
-        referent = item_class.get("referent") if item_class is not None else None
+        referent = None
+        with open(target_path, "r", encoding="utf-8") as f:
+            head_chunk = f.read(4096)
+            ref_match = self._REGEX_XML_REFERENT.search(head_chunk)
+            if ref_match: referent = ref_match.group(1)
+            else:
+                xml_original_root = ET.fromstring(head_chunk + f.read())
+                item_class = xml_original_root.find(".//Item")
+                referent = item_class.get("referent") if item_class is not None else None
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Recreating XML Base!", 45)
         printDebugMessage(debug, "Recreating XML Tree..")
         xml_root = ET.Element("roblox", {
@@ -2190,7 +2658,9 @@ class Handler:
             "xsi:noNamespaceSchemaLocation": "https://www.roblox.com/roblox.xsd",
             "version": "4"
         })
-        xml_item = ET.SubElement(xml_root, "Item", {"class": "UserGameSettings", "referent": referent})
+        item_attrs = {"class": "UserGameSettings"}
+        if referent is not None: item_attrs["referent"] = referent
+        xml_item = ET.SubElement(xml_root, "Item", item_attrs)
         xml_properties = ET.SubElement(xml_item, "Properties")
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Recreating XML Tree!", 70)
         for key, value in globalsettings.items():
@@ -2203,124 +2673,151 @@ class Handler:
             else: ET.SubElement(xml_properties, prop_type, {"name": key}).text = str(prop_value)
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Finalizing Tree!", 90)
         printDebugMessage(debug, "Finalizing XML Tree..")
-        raw_xml_string = ET.tostring(xml_root, encoding="utf-8").decode()
-        if flat: final_xml_contents = raw_xml_string
-        else: final_xml_contents = xml.dom.minidom.parseString(raw_xml_string).toprettyxml(indent="    ")
+        if not flat and hasattr(ET, "indent"): ET.indent(xml_root, space="    ")
+        final_xml_contents = ET.tostring(xml_root, encoding="utf-8", xml_declaration=True).decode("utf-8")
         printDebugMessage(debug, "Saving to File..")
-        with open(os.path.join(roblox_app_location, file_name), "w", encoding="utf-8") as f: f.write(final_xml_contents)
+        with open(target_path, "w", encoding="utf-8") as f: f.write(final_xml_contents)
         if submit_status: submit_status.submit("[GLOBALSETTINGS] Successfully saved Global Basic Settings!", 100)
         printDebugMessage(debug, "Successfully saved Global Basic Settings!")
+    @staticmethod
+    def _convertXmlValue(value: typing.Optional[str]):
+        if value is None: return None
+        low = value.lower()
+        if low == "true": return True
+        elif low == "false": return False
+        try: return float(value) if "." in value else int(value)
+        except ValueError: return value
     def getRobloxGlobalBasicSettings(self, studio: bool=False):
-        roblox_app_location = ""
         if self.__main_os__ == "Darwin": roblox_app_location = os.path.join(user_folder, "Library", "Roblox")
         elif self.__main_os__ == "Windows": roblox_app_location = windows_dir
         else:
             self.unsupportedFunction()
             return {"success": False, "message": "OS not compatible."}   
-        def convertToBestValue(value: str):
-            if value == None: return None
-            if value.lower() == "true": return True
-            elif value.lower() == "false": return False
-            try:
-                if "." in value: return float(value)
-                return int(value)
-            except ValueError: return value 
-        file_name = None
-        for i in os.listdir(roblox_app_location):
-            if not (i.find("GlobalBasicSettings") == -1):
-                if studio == True and i.find("_Studio") == -1: continue
-                file_name = i
-        if file_name:
-            with open(os.path.join(roblox_app_location, file_name), "r", encoding="utf-8") as f: xml_contents = f.read()
-            xml_root = ET.fromstring(xml_contents)
+        target_path = None
+        if os.path.isdir(roblox_app_location):
+            with os.scandir(roblox_app_location) as entries:
+                for entry in entries:
+                    if "GlobalBasicSettings" in entry.name:
+                        if studio and "_Studio" not in entry.name: continue
+                        target_path = entry.path
+                        break
+        if target_path:
+            import xml.etree.ElementTree as ET
+            xml_root = ET.parse(target_path).getroot()
+            convert = self._convertXmlValue
             final_settings = {}
             for prop in xml_root.findall(".//Properties/*"):
                 prop_key = prop.get("name")
-                if prop.tag == "Vector2": final_settings[prop_key] = {"type": prop.tag, "data": (convertToBestValue(prop.find("X").text), convertToBestValue(prop.find("Y").text))}
-                else: final_settings[prop_key] = {"type": prop.tag, "data": convertToBestValue(prop.text)}
+                if prop.tag == "Vector2":
+                    x_el = prop.find("X")
+                    y_el = prop.find("Y")
+                    final_settings[prop_key] = {"type": prop.tag, "data": (convert(x_el.text if x_el is not None else None), convert(y_el.text if y_el is not None else None))}
+                else: final_settings[prop_key] = {"type": prop.tag, "data": convert(prop.text)}
             return {"success": True, "data": final_settings}
-        else: return {"success": False, "message": "Unable to find settings file."} 
+        return {"success": False, "message": "Unable to find settings file."}
     def getLatestRobloxAppSettings(self, studio: bool=False, debug: bool=False, bootstrapper: bool=False, bucket: str=""):
         # Mac: https://clientsettingscdn.roblox.com/v2/settings/application/MacDesktopClient | MacClientBootstrapper | MacStudioBootstrapper | MacStudioApp
         # Windows: https://clientsettingscdn.roblox.com/v2/settings/application/PCDesktopClient | PCClientBootstrapper | PCStudioBootstrapper | PCStudioApp
-        try:    
-            if bucket == "LIVE" or bucket == "production": bucket = ""
-            if self.__main_os__ not in ("Darwin", "Windows"): 
-                self.unsupportedFunction()
-                return {"success": False, "message": "OS not compatible."}
-            printDebugMessage(debug, "Sending Request to Roblox Servers..") 
-            res = requests.get(f"https://clientsettingscdn.roblox.com/v2/settings/application/{self.getSystemApplicationType(studio=studio, bootstrapper=bootstrapper)}{f'/bucket/{bucket}' if bucket != '' else ''}")
-            if res.ok:
-                jso = res.json
-                if jso.get("applicationSettings"):
-                    printDebugMessage(debug, f"Successfully got application settings! URL: ({res.url})")
-                    return {"success": True, "application_settings": jso.get("applicationSettings")}
-            printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
-            return {"success": False, "message": "Something went wrong."}
-        except Exception as e:
-            printDebugMessage(debug, str(e))
-            return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
+        if bucket in ("LIVE", "production"): bucket = ""
+        if self.__main_os__ not in ("Darwin", "Windows"): 
+            self.unsupportedFunction()
+            return {"success": False, "message": "OS not compatible."}
+        cache_key = ("app_settings", studio, bootstrapper, bucket)
+        def _fetch():
+            try:
+                printDebugMessage(debug, "Sending Request to Roblox Servers..") 
+                app_type = self.getSystemApplicationType(studio=studio, bootstrapper=bootstrapper)
+                url = f"https://clientsettingscdn.roblox.com/v2/settings/application/{app_type}" + (f"/bucket/{bucket}" if bucket else "")
+                res = requests.get(url)
+                if res.ok:
+                    jso = res.json
+                    if jso.get("applicationSettings"):
+                        printDebugMessage(debug, f"Successfully got application settings! URL: ({res.url})")
+                        return {"success": True, "application_settings": jso.get("applicationSettings")}
+                printDebugMessage(debug, f"Something went wrong ({res.url}): {res.text} | {res.status_code}")
+                return {"success": False, "message": "Something went wrong."}
+            except Exception as e:
+                printDebugMessage(debug, str(e))
+                return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
+        return self.getCachedOrFetch(cache_key, _fetch)
     def getFastFlagsAllowlist(self, debug: bool=False, bucket: str=""):
-        try:
-            latest_app_settings = self.getLatestRobloxAppSettings(debug=debug, bucket=bucket)
-            if latest_app_settings.get("success") == True:
-                app_settings = latest_app_settings.get("application_settings")
-                if app_settings and app_settings.get("DFStringAllowedPublicFlags"):
-                    base64_decoded = base64.b64decode(app_settings.get("DFStringAllowedPublicFlags"))
-                    json_final = json.loads(base64_decoded)
-                    if json_final and json_final.get("Allowed"): return {"success": True, "allowlist": json_final.get("Allowed")}
-                    else: return {"success": False, "message": "Failed to get fast flags allowlist. Code: 2"}
-                else: return {"success": False, "message": "Failed to get fast flags allowlist. Code: 1"}
-            else: return {"success": False, "message": "Failed to get latest Roblox app settings."}
-        except Exception as e:
-            printDebugMessage(debug, str(e))
-            return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
-    def parseBinaryCookies(self, bf: typing.BinaryIO):
-        bf.seek(0, 2)
-        if bf.tell() == 0: raise ValueError("The file is empty.")
+        cache_key = ("fflags_allowlist", bucket)
+        def _fetch():
+            try:
+                latest_app_settings = self.getLatestRobloxAppSettings(debug=debug, bucket=bucket)
+                if latest_app_settings.get("success") is True:
+                    app_settings = latest_app_settings.get("application_settings")
+                    if app_settings and app_settings.get("DFStringAllowedPublicFlags"):
+                        import base64
+                        base64_decoded = base64.b64decode(app_settings.get("DFStringAllowedPublicFlags"))
+                        json_final = json.loads(base64_decoded)
+                        if json_final and json_final.get("Allowed"): return {"success": True, "allowlist": json_final.get("Allowed")}
+                        return {"success": False, "message": "Failed to get fast flags allowlist. Code: 2"}
+                    return {"success": False, "message": "Failed to get fast flags allowlist. Code: 1"}
+                return {"success": False, "message": "Failed to get latest Roblox app settings."}
+            except Exception as e:
+                printDebugMessage(debug, str(e))
+                return {"success": False, "message": "There was an error checking. Please check your internet connection!"}
+        return self.getCachedOrFetch(cache_key, _fetch)
+    def parseBinaryCookies(self, bf: typing.BinaryIO, target_name: typing.Optional[str]=None):
+        import struct
         bf.seek(0)
-        if bf.read(4) != b"cook": raise ValueError("Invalid binary cookies file.")
+        magic = bf.read(4)
+        if not magic: raise ValueError("The file is empty.")
+        if magic != b"cook": raise ValueError("Invalid binary cookies file.")
         num_pages = struct.unpack(">i", bf.read(4))[0]
         page_sizes_data = bf.read(4 * num_pages)
         page_sizes = struct.unpack(">" + "i" * num_pages, page_sizes_data)
+        target_bytes = target_name.encode("utf-8") if target_name is not None else None
         extracted_cookies = []
         for page_size in page_sizes:
             page_bytes = bf.read(page_size)
             if len(page_bytes) < page_size: break
+            if target_bytes is not None and target_bytes not in page_bytes: continue
             num_cookies = struct.unpack_from("<i", page_bytes, 4)[0]
             cookie_offsets = struct.unpack_from("<" + "i" * num_cookies, page_bytes, 8)
             for offset in cookie_offsets:
                 name_offset, _, value_offset = struct.unpack_from("<iii", page_bytes, offset + 20)
+                n_start = offset + name_offset
+                n_end = page_bytes.find(b'\0', n_start)
+                if target_bytes is not None:
+                    raw_name = page_bytes[n_start:n_end] if n_end != -1 else page_bytes[n_start:]
+                    if raw_name != target_bytes: continue
+                v_start = offset + value_offset
+                v_end = page_bytes.find(b'\0', v_start)
                 extracted_cookies.append({
-                    "name": page_bytes[offset + name_offset:].split(b'\0', 1)[0].decode("utf-8", errors="ignore"),
-                    "value": page_bytes[offset + value_offset:].split(b'\0', 1)[0].decode("utf-8", errors="ignore")
+                    "name": target_name if target_bytes is not None else page_bytes[n_start:n_end if n_end != -1 else None].decode("utf-8", errors="ignore"),
+                    "value": page_bytes[v_start:v_end if v_end != -1 else None].decode("utf-8", errors="ignore")
                 })
+                if target_bytes is not None: return extracted_cookies
         return extracted_cookies
     def parseRobloxCookieFile(self, file_path: str="", file_index: int=1):
         if not file_path: return None
         if main_os == "Windows":
             if not file_path.endswith(".dat"): return None
+            import base64
             with open(file_path, "r", encoding="utf-8") as f: cookie_file = json.load(f)
             encoded_cookies = cookie_file.get("CookiesData")
-            if encoded_cookies == None: return None
+            if encoded_cookies is None: return None
             base64_downed = base64.b64decode(encoded_cookies)
-            cookie_data = win32crypt.CryptUnprotectData(base64_downed, None, None, None, 0)[1]
-            match = re.search(br'\.ROBLOSECURITY\t([^;]+)', cookie_data)
-            if match == None: return None
+            cookie_data = _getWin32Module("win32crypt").CryptUnprotectData(base64_downed, None, None, None, 0)[1]
+            match = self.REGEX_ROBLOSECURITY.search(cookie_data)
+            if match is None: return None
             return match[file_index].decode("utf-8", errors="ignore")
         elif main_os == "Darwin":
             if not file_path.endswith(".binarycookies"): return None
-            with open(file_path, "rb") as f: cookies = self.parseBinaryCookies(f)
-            for i in cookies:
-                if i.get("name") == ".ROBLOSECURITY": return i.get("value")
+            with open(file_path, "rb") as f: cookies = self.parseBinaryCookies(f, target_name=".ROBLOSECURITY")
+            if cookies: return cookies[0].get("value")
         else: self.unsupportedFunction()
     def getRobloxCookieFileLocation(self, studio: bool=False):
         if main_os == "Windows": 
-            if os.path.exists(os.path.join(windows_dir, "LocalStorage", "RobloxCookies.dat")): return os.path.join(windows_dir, "LocalStorage", "RobloxCookies.dat"), 1
-            else: return None, None
+            cookie_path = os.path.join(windows_dir, "LocalStorage", "RobloxCookies.dat")
+            if os.path.exists(cookie_path): return cookie_path, 1
+            return None, None
         elif main_os == "Darwin":
-            if studio == True and os.path.exists(os.path.join(user_folder, "Library", "HTTPStorages", "com.roblox.RobloxStudio.binarycookies")): return os.path.join(user_folder, "Library", "HTTPStorages", "com.roblox.RobloxStudio.binarycookies"), -1
-            elif studio == False and os.path.exists(os.path.join(user_folder, "Library", "HTTPStorages", "com.roblox.RobloxPlayer.binarycookies")): return os.path.join(user_folder, "Library", "HTTPStorages", "com.roblox.RobloxPlayer.binarycookies"), -1
+            cookie_file = "com.roblox.RobloxStudio.binarycookies" if studio else "com.roblox.RobloxPlayer.binarycookies"
+            cookie_path = os.path.join(user_folder, "Library", "HTTPStorages", cookie_file)
+            if os.path.exists(cookie_path): return cookie_path, -1
         else: self.unsupportedFunction()
         return None, None
     def getRobloxCookieHeader(self, studio: bool=False):
@@ -2333,42 +2830,1051 @@ class Handler:
             cookie_headers = self.getRobloxCookieHeader(studio=studio)
             logged_on_req = requests.get("https://users.roblox.com/v1/users/authenticated/app-launch-info", cookies=cookie_headers)
             if logged_on_req.ok: return {"success": True, "data": logged_on_req.json}
-            else: return {"success": False, "message": "Unable to get logged on user. User may be logged out."}
-        except: return {"success": False, "message": "Unable to get logged on user because something went wrong."}
+            return {"success": False, "message": "Unable to get logged on user. User may be logged out."}
+        except Exception: return {"success": False, "message": "Unable to get logged on user because something went wrong."}
+class FlagGarden:
+    __slots__ = ("is_studio", "menu_function", "user_id", "settings")
+    DEFAULT_SETTINGS = {
+            "FPS Unlocker": {
+                "function": "fps_unlocker",
+                "fflags": [
+                    "FFlagTaskSchedulerLimitTargetFpsTo2402",
+                    "DFIntTaskSchedulerTargetFps",
+                    "FFlagDebugGraphicsPreferVulkan",
+                    "FFlagDebugGraphicsDisableMetal",
+                    "FFlagGameBasicSettingsFramerateCap1",
+                    "FFlagGameBasicSettingsFramerateCap2",
+                    "FFlagGameBasicSettingsFramerateCap3",
+                    "FFlagGameBasicSettingsFramerateCap4",
+                    "FFlagGameBasicSettingsFramerateCap5",
+                    "FFlagGameBasicSettingsFramerateCap6",
+                    "FFlagGameBasicSettingsFramerateCap7",
+                    "FFlagGameBasicSettingsFramerateCap8",
+                    "FFlagGameBasicSettingsFramerateCap9",
+                    "FFlagGameBasicSettingsFramerateCap10"
+                ],
+                "studio_only": False
+            },
+            "Verified Badge": {
+                "function": "verified_badge",
+                "fflags": [
+                    "FStringWhitelistVerifiedUserId"
+                ],
+                "studio_only": False
+            },
+            "Replace Charts": {
+                "function": "rename_charts_to_discover",
+                "fflags": [
+                    "FFlagLuaAppChartsPageRenameIXP"
+                ],
+                "studio_only": False
+            },
+            "Enable Developer Tools": {
+                "function": "enable_developer_tools",
+                "fflags": [
+                    "FFlagDebugEnableNewWebView2DevTool"
+                ],
+                "studio_only": False
+            },
+            "Display FPS": {
+                "function": "display_fps",
+                "fflags": [
+                    "FFlagDebugDisplayFPS"
+                ],
+                "studio_only": False
+            },
+            "Disable Ads": {
+                "function": "disable_ads",
+                "fflags": [
+                    "FFlagAdServiceEnabled"
+                ],
+                "studio_only": False
+            },
+            "Increase Max Assets Loading": {
+                "function": "increase_max_assets_loading",
+                "fflags": [
+                    "DFIntNumAssetsMaxToPreload",
+                    "DFIntAssetPreloading"
+                ],
+                "studio_only": False
+            },
+            "Enable Freecam": {
+                "function": "enable_freecam",
+                "fflags": [
+                    "FFlagLoadFreecamModule"
+                ],
+                "studio_only": False
+            },
+            "Enable New Camera Controls": {
+                "function": "enable_camera_controls",
+                "fflags": [
+                    "FFlagNewCameraControls"
+                ],
+                "studio_only": False
+            },
+            "Hide Internet Disconnect Message": {
+                "function": "hide_internet_disconnect_message",
+                "fflags": [
+                    "DFFlagDebugDisableTimeoutDisconnect"
+                ],
+                "studio_only": False
+            },
+            "Disable In-Game Purchases": {
+                "function": "disable_in_game_purchases",
+                "fflags": [
+                    "DFFlagOrder66"
+                ],
+                "studio_only": False
+            },
+            "Disable Voice Chat": {
+                "function": "disable_voice_chat",
+                "fflags": [
+                    "DFFlagVoiceChat4"
+                ],
+                "studio_only": False
+            },
+            "Disable In-Game Chat": {
+                "function": "disable_chat",
+                "fflags": [
+                    "FFlagDebugForceChatDisabled"
+                ],
+                "studio_only": False
+            },
+            "Disable Full Screen Title Bar": {
+                "function": "disable_full_screen_title_bar",
+                "fflags": [
+                    "FIntFullscreenTitleBarTriggerDelayMillis"
+                ],
+                "studio_only": False
+            },
+            "Enable Red Text Font": {
+                "function": "enable_red_text_font",
+                "fflags": [
+                    "FStringDebugHighlightSpecificFont"
+                ],
+                "studio_only": False
+            },
+            "Remove Automatically Translated": {
+                "function": "remove_automatically_translated",
+                "fflags": [
+                    "FFlagChatTranslationEnableSystemMessage"
+                ],
+                "studio_only": False
+            },
+            "Rendering Mode": {
+                "function": "graphics_rendering",
+                "fflags": [
+                    "FFlagDebugGraphicsPreferMetal",
+                    "FFlagDebugGraphicsDisableDirect3D11",
+                    "FFlagDebugGraphicsPreferVulkan",
+                    "FFlagDebugGraphicsPreferOpenGL",
+                    "FFlagDebugGraphicsPreferD3D11FL10",
+                    "FFlagDebugGraphicsPreferD3D11"
+                ],
+                "studio_only": False
+            },
+            "Lighting Mode": {
+                "function": "change_lighting_mode",
+                "fflags": [
+                    "DFFlagDebugRenderForceTechnologyVoxel",
+                    "FFlagDebugForceFutureIsBrightPhase2",
+                    "FFlagDebugForceFutureIsBrightPhase3",
+                    "FFlagRenderUnifiedLighting10",
+                    "FFlagUnifiedLightingBetaFeature"
+                ],
+                "studio_only": False
+            },
+            "Texture Quality": {
+                "function": "change_texture_quality",
+                "fflags": [
+                    "DFFlagTextureQualityOverrideEnabled",
+                    "DFIntTextureQualityOverride"
+                ],
+                "studio_only": False
+            },
+            "Disable Highlights": {
+                "function": "disable_highlights",
+                "fflags": [
+                    "DFFlagRenderHighlightManagerPrepare"
+                ],
+                "studio_only": False
+            },
+            "Disable VC Beta Badge": {
+                "function": "disable_vc_badge",
+                "fflags": [
+                    "FFlagVoiceBetaBadge",
+                    "FFlagTopBarUseNewBadge",
+                    "FFlagEnableBetaBadgeLearnMore",
+                    "FFlagBetaBadgeLearnMoreLinkFormview",
+                    "FFlagControlBetaBadgeWithGuac"
+                ],
+                "studio_only": False
+            },
+            "Stutter Animations Fix": {
+                "function": "fix_shutter_animations",
+                "fflags": [
+                    "DFIntTimestepArbiterThresholdCFLThou"
+                ],
+                "studio_only": False
+            },
+            "Disable Wi-Fi Disconnect": {
+                "function": "disable_wifi_disconnect",
+                "fflags": [
+                    "DFFlagDebugDisableTimeoutDisconnect"
+                ],
+                "studio_only": False
+            },
+            "Rename Connections to Friends": {
+                "function": "rename_connections_to_friends",
+                "fflags": [
+                    "FFlagLuaAppRenameFriendsToConnectionsEdp",
+                    "FFlagRenameFriendsToConnections",
+                    "FFlagRenameFriendsToConnectionsAppChat2",
+                    "FFlagRenameFriendsToConnectionsCoreUI",
+                    "FFlagRenameFriendsToConnectionsFriendsMenu",
+                    "FFlagRenameFriendsToConnectionsFriendsPage",
+                    "FFlagRenameFriendsToConnectionsPartyLobby",
+                    "FFlagRenameFriendsToConnectionsProfile",
+                    "FFlagRenameFriendsToConnectionsWebviewHeading"
+                ],
+                "studio_only": False
+            },
+            "Increase FPS #1": {
+                "function": "increase_fps_1",
+                "fflags": [
+                    "FFlagDebugDisableTelemetryEphemeralCounter",
+                    "FFlagDebugDisableTelemetryEphemeralStat",
+                    "FFlagDebugDisableTelemetryEventIngest",
+                    "FFlagDebugDisableTelemetryPoint",
+                    "FFlagDebugDisableTelemetryV2Counter",
+                    "FFlagDebugDisableTelemetryV2Event",
+                    "FFlagDebugDisableTelemetryV2Stat"
+                ],
+                "studio_only": False
+            },
+            "Increase FPS #2": {
+                "function": "increase_fps_2",
+                "fflags": [
+                    "DFIntCSGLevelOfDetailSwitchingDistance",
+                    "DFIntCSGLevelOfDetailSwitchingDistanceL12",
+                    "DFIntCSGLevelOfDetailSwitchingDistanceL23",
+                    "DFIntCSGLevelOfDetailSwitchingDistanceL34",
+                    "DFIntTextureQualityOverride",
+                    "FFlagDisablePostFx"
+                ],
+                "studio_only": False
+            },
+            "Reduce Ping": {
+                "function": "reduce_ping",
+                "fflags": [
+                    "DFIntConnectionMTUSize",
+                    "FIntRakNetResendBufferArrayLength",
+                    "FFlagOptimizeNetwork",
+                    "FFlagOptimizeNetworkRouting",
+                    "FFlagOptimizeNetworkTransport",
+                    "FFlagOptimizeServerTickRate",
+                    "DFIntServerPhysicsUpdateRate",
+                    "DFIntServerTickRate",
+                    "DFIntRakNetResendRttMultiple",
+                    "DFIntRaknetBandwidthPingSendEveryXSeconds",
+                    "DFIntOptimizePingThreshold",
+                    "DFIntPlayerNetworkUpdateQueueSize",
+                    "DFIntPlayerNetworkUpdateRate",
+                    "DFIntNetworkPrediction",
+                    "DFIntNetworkLatencyTolerance",
+                    "DFIntMinimalNetworkPrediction"
+                ],
+                "studio_only": False
+            },
+            "Limit Videos Playing": {
+                "function": "limit_videos_playing",
+                "fflags": [
+                    "DFIntVideoMaxNumberOfVideosPlaying"
+                ],
+                "studio_only": False
+            },
+            "Limit Animations Playing": {
+                "function": "limit_animations_playing",
+                "fflags": [
+                    "DFIntMaxActiveAnimationTracks"
+                ],
+                "studio_only": False
+            },
+            "Disable Foundation Mode": {
+                "function": "disable_foundation_mode",
+                "fflags": [
+                    "FFlagLuaAppUseUIBloxColorPalettes1",
+                    "FFlagUIBloxUseNewThemeColorPalettes",
+                    "FFlagLuaAppEnableFoundationColors7"
+                ],
+                "studio_only": False
+            },
+            "Custom Disconnect Message": {
+                "function": "custom_disconnect_message",
+                "fflags": [
+                    "FFlagReconnectDisabled",
+                    "FStringReconnectDisabledReason"
+                ],
+                "studio_only": False
+            },
+            "Hide UI": {
+                "function": "ability_to_hide_ui",
+                "fflags": [
+                    "DFIntCanHideGuiGroupId"
+                ],
+                "studio_only": False
+            },
+            "Quick Connect": {
+                "function": "quick_connect",
+                "fflags": [
+                    "FFlagEnableQuickGameLaunch"
+                ],
+                "studio_only": False
+            },
+            "Pre-Rendering": {
+                "function": "pre_rendering",
+                "fflags": [
+                    "FFlagMovePrerender"
+                ],
+                "studio_only": False
+            },
+            "Default to Select Tool": {
+                "function": "default_to_select_tool",
+                "fflags": [
+                    "FFlagDefaultToSelectTool"
+                ],
+                "studio_only": True
+            },
+            "Enable Materials Generator": {
+                "function": "materials_generator",
+                "fflags": [
+                    "FFlagEnableMaterialGenerator"
+                ],
+                "studio_only": True
+            },
+            "Enable Ragdoll Death Animation": {
+                "function": "enable_ragdoll_death_animation",
+                "fflags": [
+                    "DFStringDefaultAvatarDeathType"
+                ],
+                "studio_only": True
+            },
+            "Enable Assistant Code Generation": {
+                "function": "assistant_code_generation",
+                "fflags": [
+                    "FFlagLuauCodegen"
+                ],
+                "studio_only": True
+            },
+            "Enable Multi Select": {
+                "function": "enable_multi_select",
+                "fflags": [
+                    "FFlagMultiSelect"
+                ],
+                "studio_only": True
+            },
+            "Enable Old Explorer": {
+                "function": "enable_old_explorer",
+                "fflags": [
+                    "FFlagKillOldExplorer1",
+                    "FFlagKillOldExplorer2",
+                    "FFlagKillOldExplorer3",
+                    "FFlagKillOldExplorer4",
+                    "FFlagKillOldExplorer5",
+                    "FFlagKillOldExplorer6",
+                    "FFlagKillOldExplorer7",
+                    "FFlagKillOldExplorer8",
+                    "FFlagKillOldExplorer9",
+                    "FFlagKillOldExplorer10",
+                    "FFlagKillOldExplorer11"
+                ],
+                "studio_only": True
+            }
+    }
+
+    def __init__(self, is_studio: bool=False, menu_function: typing.Optional[typing.Callable]=None, user_id: typing.Optional[int]=None):
+        self.is_studio = is_studio
+        self.menu_function = menu_function
+        self.user_id = user_id
+        self.settings = {k: v.copy() for k, v in self.DEFAULT_SETTINGS.items()}
+
+    # Handling
+    def filter_flags_usable(self, allowed_flags: typing.Iterable, studio: bool=False):
+        if studio: return self.settings
+        allowed_set = allowed_flags if isinstance(allowed_flags, (set, frozenset)) else set(allowed_flags)
+        copy_of_settings = {}
+        for setting_name, setting_data in self.settings.items():
+            if setting_data.get("studio_only"): continue
+            fflags = setting_data.get("fflags", ())
+            matched = sum(1 for f in fflags if f in allowed_set)
+            entry = setting_data.copy()
+            entry["found_flags"] = 2 if matched == len(fflags) else (1 if matched else 0)
+            copy_of_settings[setting_name] = entry
+        return copy_of_settings
+    def menu(self, generated_json: dict, allowed_flags: typing.Iterable):
+        filtered_settings = self.filter_flags_usable(allowed_flags, studio=self.is_studio)
+        setting_keys = list(filtered_settings.keys())
+        total_settings = len(setting_keys)
+        usable_tag = terminal.wrap_color("[Usable]", terminal.Green())
+        somewhat_tag = terminal.wrap_color("[Somewhat Usable]", terminal.Yellow())
+        unusable_tag = terminal.wrap_color("[Not Usable]", terminal.Red())
+        while True:
+            printWarnMessage("--- Flag Garden ---")
+            printMainMessage("Welcome to the Flag Garden! Here you can install Roblox Fast Flags to your Roblox Client.")
+            printMainMessage("Please select a setting to install:")
+            for i, (setting_name, setting_data) in enumerate(filtered_settings.items(), start=1):
+                found_flags = setting_data.get("found_flags", 0)
+                if found_flags == 2: status = usable_tag
+                elif found_flags == 1: status = somewhat_tag
+                else: status = unusable_tag
+                printMainMessage(f"[{i}] {setting_name} {status}")
+            printMainMessage(f"[{total_settings + 1}] Go through All")
+            printMainMessage(f"[{total_settings + 2}] Go through All (Somewhat+)")
+            printMainMessage(f"[{total_settings + 3}] Exit")
+            choice = input("> ")
+            try:
+                choice_index = int(choice) - 1
+                if choice_index < 0 or choice_index >= total_settings + 3:
+                    printErrorMessage("Invalid choice. Please try again.")
+                    continue
+                if choice_index == total_settings:
+                    for setting_data in filtered_settings.values():
+                        if getattr(self, setting_data.get("function"))(generated_json) is False: break
+                    return
+                if choice_index == total_settings + 1:
+                    for setting_data in filtered_settings.values():
+                        if setting_data.get("found_flags", 0) > 0:
+                            if getattr(self, setting_data.get("function"))(generated_json) is False: break
+                    return
+                if choice_index == total_settings + 2:
+                    printMainMessage("Exiting garden..")
+                    return
+                selected_setting_data = filtered_settings[setting_keys[choice_index]]
+                getattr(self, selected_setting_data.get("function"))(generated_json)
+                return
+            except ValueError:
+                printErrorMessage("Invalid input. Please enter a number.")
+
+    # Settings
+    def fps_unlocker(self, generated_json: dict):
+        printWarnMessage("--- FPS Unlocker ---")
+        printMainMessage("Would you like to use an FPS Unlocker? (y/n)")
+        installFPSUnlocker = input("> ")
+        if isYes(installFPSUnlocker):
+            printWarnMessage("- FPS Cap -")
+            printMainMessage("Enter the FPS cap to install on your client. (Leave blank for no cap)")
+            cap = input("> ")
+            fpsCap = cap if cap.isdigit() else None
+            printWarnMessage("- Roblox Vulkan Rendering -")
+            printMainMessage("Would you like to use Vulkan Rendering? (It will remove the cap fully but may cause issues) (y/n)")
+            useVulkan = input("> ")
+            generated_json["FFlagTaskSchedulerLimitTargetFpsTo2402"] = "false"
+            generated_json["DFIntTaskSchedulerTargetFps"] = "9999" if fpsCap is None else fpsCap
+            if isYes(useVulkan):
+                generated_json["FFlagDebugGraphicsPreferVulkan"] = "true"
+                if main_os == "Darwin": generated_json["FFlagDebugGraphicsDisableMetal"] = "true"
+            elif isNo(useVulkan):
+                generated_json["FFlagDebugGraphicsPreferVulkan"] = "false"
+                if main_os == "Darwin": generated_json["FFlagDebugGraphicsDisableMetal"] = "false"
+            elif isRequestClose(useVulkan):
+                printMainMessage("Exiting garden..")
+                return
+        elif isRequestClose(installFPSUnlocker):
+            printMainMessage("Exiting garden..")
+            return
+        elif isNo(installFPSUnlocker):
+            generated_json["FFlagDebugGraphicsPreferVulkan"] = "false"
+            generated_json["DFIntTaskSchedulerTargetFps"] = 60
+            generated_json["FFlagDebugGraphicsDisableMetal"] = "false"
+            printWarnMessage("- Roblox FPS Unlocker -")
+            printMainMessage("Would you like the Roblox FPS Unlocker in your settings? (This may not work depending on your Roblox client version.) (y/n)")
+            robloxFPSUnlocker = input("> ")
+            if isYes(robloxFPSUnlocker):
+                for ind in range(1, 11): generated_json[f"FFlagGameBasicSettingsFramerateCap{ind}"] = "true"
+                generated_json["DFIntTaskSchedulerTargetFps"] = 0
+            elif isRequestClose(robloxFPSUnlocker):
+                printMainMessage("Exiting garden..")
+                return
+            elif isNo(robloxFPSUnlocker):
+                for ind in range(1, 11): generated_json[f"FFlagGameBasicSettingsFramerateCap{ind}"] = "false"
+                generated_json["DFIntTaskSchedulerTargetFps"] = None
+    def verified_badge(self, generated_json: dict):
+        printWarnMessage("--- Verified Badge ---")
+        printMainMessage("Would you like to use a verified badge during Roblox Games? (y/n)")
+        installVerifiedBadge = input("> ")
+        if isYes(installVerifiedBadge) == True:
+            if self.user_id: generated_json["FStringWhitelistVerifiedUserId"] = str(self.user_id)
+        elif isRequestClose(installVerifiedBadge) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installVerifiedBadge) == True: generated_json["FStringWhitelistVerifiedUserId"] = None
+    def rename_charts_to_discover(self, generated_json: dict):
+        printWarnMessage("--- Replace Charts ---")
+        printMainMessage("Would you like to rename Charts back to Discover (may work)? (y/n)")
+        installRenameCharts = input("> ")
+        if isYes(installRenameCharts) == True: generated_json["FFlagLuaAppChartsPageRenameIXP"] = "false"
+        elif isRequestClose(installRenameCharts) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installRenameCharts) == True: generated_json["FFlagLuaAppChartsPageRenameIXP"] = "true"
+    def enable_developer_tools(self, generated_json: dict):
+        printWarnMessage("--- Enable Developer Tools ---")
+        printMainMessage("Would you like to enable Developer Tools inside of the Roblox App (when website frame is opened) (Ctrl+Shift+I)? (y/n)")
+        installEnableDeveloper = input("> ")
+        if isYes(installEnableDeveloper) == True: generated_json["FFlagDebugEnableNewWebView2DevTool"] = "true"
+        elif isRequestClose(installEnableDeveloper) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installEnableDeveloper) == True: generated_json["FFlagDebugEnableNewWebView2DevTool"] = "false"
+    def display_fps(self, generated_json: dict):
+        printWarnMessage("--- Display FPS ---")
+        printMainMessage("Would you like your client to display the FPS? (y/n)")
+        installFPSViewer = input("> ")
+        if isYes(installFPSViewer) == True: generated_json["FFlagDebugDisplayFPS"] = "true"
+        elif isRequestClose(installFPSViewer) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installFPSViewer) == True: generated_json["FFlagDebugDisplayFPS"] = "false"
+    def disable_ads(self, generated_json: dict):
+        printWarnMessage("--- Disable Ads ---")
+        printMainMessage("Would you like your client to disable ads? (y/n)")
+        installRemoveAds = input("> ")
+        if isYes(installRemoveAds) == True: generated_json["FFlagAdServiceEnabled"] = "false"
+        elif isRequestClose(installRemoveAds) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installRemoveAds) == True: generated_json["FFlagAdServiceEnabled"] = "true"
+    def increase_max_assets_loading(self, generated_json: dict):
+        printWarnMessage("--- Increase Max Assets Loading ---")
+        printMainMessage("Would you like to increase the limit on Max Assets loading from 100? (this will make loading into games faster depending on your computer) (y/n)")
+        printYellowMessage("WARNING! This can crash your Roblox session!")
+        installRemoveMaxAssets = input("> ")
+        if isYes(installRemoveMaxAssets):
+            printMainMessage("Enter the amount of assets you would like to load at the same time:")
+            installRemoveMaxAssetsNum = input("> ")
+            val = str(int(installRemoveMaxAssetsNum)) if installRemoveMaxAssetsNum.isdigit() else "100"
+            if not installRemoveMaxAssetsNum.isdigit(): printYellowMessage("Disabled limit due to invalid prompt.")
+            generated_json["DFIntNumAssetsMaxToPreload"] = val
+            generated_json["DFIntAssetPreloading"] = val
+        elif isRequestClose(installRemoveMaxAssets): printMainMessage("Exiting garden.."); return
+        elif isNo(installRemoveMaxAssets):
+            generated_json["DFIntNumAssetsMaxToPreload"] = "100"
+            generated_json["DFIntAssetPreloading"] = "100"
+    def enable_freecam(self, generated_json: dict):
+        printWarnMessage("--- Enable Freecam ---")
+        printMainMessage("Would you like to enable freecam on the Roblox client (only works if you're a Roblox Developer of a game or a Star Creator)? (y/n)")
+        installFreecam = input("> ")
+        if isYes(installFreecam) == True: generated_json["FFlagLoadFreecamModule"] = "true"
+        elif isRequestClose(installFreecam) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installFreecam) == True: generated_json["FFlagLoadFreecamModule"] = "false"
+    def enable_camera_controls(self, generated_json: dict):
+        printWarnMessage("--- Enable New Camera Controls ---")
+        printMainMessage("Would you like to enable new camera controls? (y/n)")
+        installNewCamera = input("> ")
+        if isYes(installNewCamera) == True: generated_json["FFlagNewCameraControls"] = "true"
+        elif isRequestClose(installNewCamera) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installNewCamera) == True: generated_json["FFlagNewCameraControls"] = "false"
+    def hide_internet_disconnect_message(self, generated_json: dict):
+        printWarnMessage("--- Hide Internet Disconnect Message ---")
+        printMainMessage("Would you like to hide the Internet Disconnect message when you're kicked? (You will still be kicked, jsut the message will not show.) (y/n)")
+        installHideDisconnect = input("> ")
+        if isYes(installHideDisconnect) == True: generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "true"
+        elif isRequestClose(installHideDisconnect) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installHideDisconnect) == True: generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "false"
+    def disable_in_game_purchases(self, generated_json: dict):
+        printWarnMessage("--- Disable In-Game Purchases ---")
+        printMainMessage("Would you like to disable in-game purchases (game-passes, developer products, etc.)? (You will still be kicked, jsut the message will not show.) (y/n)")
+        installDisablePurchases = input("> ")
+        if isYes(installDisablePurchases) == True: generated_json["DFFlagOrder66"] = "true"
+        elif isRequestClose(installDisablePurchases) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installDisablePurchases) == True: generated_json["DFFlagOrder66"] = "false"
+    def disable_voice_chat(self, generated_json: dict):
+        printWarnMessage("--- Disable Voice Chat ---")
+        printMainMessage("Would you like to disable Voice Chat? (y/n)")
+        installDisableVoiceChat = input("> ")
+        if isYes(installDisableVoiceChat) == True: generated_json["DFFlagVoiceChat4"] = "false"
+        elif isRequestClose(installDisableVoiceChat) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installDisableVoiceChat) == True: generated_json["DFFlagVoiceChat4"] = "true"
+    def disable_chat(self, generated_json: dict):
+        printWarnMessage("--- Disable In-Game Chat ---")
+        printMainMessage("Would you like to disable In-Game Chat? (y/n)")
+        installDisableGameChat = input("> ")
+        if isYes(installDisableGameChat) == True: generated_json["FFlagDebugForceChatDisabled"] = "true"
+        elif isRequestClose(installDisableGameChat) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installDisableGameChat) == True: generated_json["FFlagDebugForceChatDisabled"] = "false"
+    def disable_full_screen_title_bar(self, generated_json: dict):
+        printWarnMessage("--- Disable Full Screen Title Bar ---")
+        printMainMessage("Would you like to disable the Title Bar when you go into full screen on the Roblox client? (y/n)")
+        installDisableFullScreenTitle = input("> ")
+        if isYes(installDisableFullScreenTitle) == True: generated_json["FIntFullscreenTitleBarTriggerDelayMillis"] = "3600000"
+        elif isRequestClose(installDisableFullScreenTitle) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installDisableFullScreenTitle) == True: generated_json["FIntFullscreenTitleBarTriggerDelayMillis"] = None
+    def enable_red_text_font(self, generated_json: dict):
+        printWarnMessage("--- Enable Red Text Font ---")
+        printMainMessage("Would you like to enable Red text instead of White text color in the lua app? (y/n)")
+        installRedText = input("> ")
+        if isYes(installRedText) == True: generated_json["FStringDebugHighlightSpecificFont"] = "rbxasset://fonts/families/BuilderSans.json"
+        elif isRequestClose(installRedText) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installRedText) == True: generated_json["FStringDebugHighlightSpecificFont"] = None
+    def remove_automatically_translated(self, generated_json: dict):
+        printWarnMessage("--- Remove Automatically Translated ---")
+        printMainMessage("Would you like to remove the chat automatically translated message in the chat? (y/n)")
+        installRemoveAutoTranslate = input("> ")
+        if isYes(installRemoveAutoTranslate) == True: generated_json["FFlagChatTranslationEnableSystemMessage"] = "false"
+        elif isRequestClose(installRemoveAutoTranslate) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installRemoveAutoTranslate) == True: generated_json["FFlagChatTranslationEnableSystemMessage"] = "true"
+    def graphics_rendering(self, generated_json: dict):
+        got_modes = ["DirectX 10", "DirectX 11", "OpenGL", "Vulkan (may cause issues)"]
+        if main_os == "Darwin": got_modes.append("Metal (for MacOS)")
+        got_modes.sort()
+        ui_options = {str(ind): mode for ind, mode in enumerate(got_modes, 1)}
+        generated_json.update({
+            "FFlagDebugGraphicsPreferMetal": None,
+            "FFlagDebugGraphicsDisableDirect3D11": None,
+            "FFlagDebugGraphicsPreferVulkan": None,
+            "FFlagDebugGraphicsPreferOpenGL": None,
+            "FFlagDebugGraphicsPreferD3D11FL10": None,
+            "FFlagDebugGraphicsPreferD3D11": None
+        })
+        printWarnMessage("--- Rendering Mode ---")
+        printMainMessage("Select a rendering mode to force on the client:")
+        terminal.print_ansi(ts("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)"), 215)
+        for k, v in ui_options.items(): printMainMessage(f"[{k}] {v}")
+        print("[*] None")
+        opt = ui_options.get(input("> "))
+        if opt == "Metal (for MacOS)": generated_json["FFlagDebugGraphicsPreferMetal"] = "true"
+        elif opt == "Vulkan (may cause issues)":
+            generated_json["FFlagDebugGraphicsDisableDirect3D11"] = "true"
+            generated_json["FFlagDebugGraphicsPreferVulkan"] = "true"
+        elif opt == "OpenGL":
+            generated_json["FFlagDebugGraphicsDisableDirect3D11"] = "true"
+            generated_json["FFlagDebugGraphicsPreferOpenGL"] = "true"
+        elif opt == "DirectX 10": generated_json["FFlagDebugGraphicsPreferD3D11FL10"] = "true"
+        elif opt == "DirectX 11": generated_json["FFlagDebugGraphicsPreferD3D11"] = "true"
+    def change_lighting_mode(self, generated_json: dict):
+        got_modes = sorted([
+            "Voxel Lighting (Phase 1)",
+            "Shadowmap Lighting (Phase 2)",
+            "Future Lighting (Phase 3)",
+            "Unified Lighting"
+        ])
+        ui_options = {str(ind): mode for ind, mode in enumerate(got_modes, 1)}
+        generated_json.update({
+            "DFFlagDebugRenderForceTechnologyVoxel": None,
+            "FFlagDebugForceFutureIsBrightPhase2": None,
+            "FFlagDebugForceFutureIsBrightPhase3": None,
+            "FFlagRenderUnifiedLighting10": None,
+            "FFlagUnifiedLightingBetaFeature": None
+        })
+        printWarnMessage("--- Lighting Mode ---")
+        printMainMessage("Select a lighting mode to force on the client:")
+        terminal.print_ansi("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
+        for k, v in ui_options.items(): printMainMessage(f"[{k}] {v}")
+        print("[*] None")
+        opt = ui_options.get(input("> "))
+        if opt == "Voxel Lighting (Phase 1)": generated_json["DFFlagDebugRenderForceTechnologyVoxel"] = "true"
+        elif opt == "Shadowmap Lighting (Phase 2)": generated_json["FFlagDebugForceFutureIsBrightPhase2"] = "true"
+        elif opt == "Future Lighting (Phase 3)": generated_json["FFlagDebugForceFutureIsBrightPhase3"] = "true"
+        elif opt == "Unified Lighting":
+            generated_json["FFlagRenderUnifiedLighting10"] = "true"
+            generated_json["FFlagUnifiedLightingBetaFeature"] = "true"
+    def change_texture_quality(self, generated_json: dict):
+        got_modes = [
+            "Level 1 (Low Quality)",
+            "Level 2 (Medium Quality)",
+            "Level 3 (Highest Quality)"
+        ]
+        ui_options = {str(ind): mode for ind, mode in enumerate(got_modes, 1)}
+        generated_json["DFFlagTextureQualityOverrideEnabled"] = None
+        generated_json["DFIntTextureQualityOverride"] = None
+        printWarnMessage("--- Texture Quality ---")
+        printMainMessage("Select a texture quality number to put on the client:")
+        for k, v in ui_options.items(): printMainMessage(f"[{k}] {v}")
+        print("[*] None")
+        choice = input("> ")
+        if choice in ("1", "2", "3"):
+            generated_json["DFFlagTextureQualityOverrideEnabled"] = "true"
+            generated_json["DFIntTextureQualityOverride"] = choice
+    def disable_highlights(self, generated_json: dict):
+        printWarnMessage("--- Disable Highlights ---")
+        printMainMessage("Would you like to disable Highlight rendering on the client? (y/n)")
+        terminal.print_ansi("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
+        installDisableHighLight = input("> ")
+        if isYes(installDisableHighLight) == True: generated_json["DFFlagRenderHighlightManagerPrepare"] = "true"
+        elif isRequestClose(installDisableHighLight) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installDisableHighLight) == True: generated_json["DFFlagRenderHighlightManagerPrepare"] = "false"
+    def disable_vc_badge(self, generated_json: dict):
+        printWarnMessage("--- Disable VC Beta Badge ---")
+        printMainMessage("Would you like to disable the VC beta badge on the client? (y/n)")
+        terminal.print_ansi("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
+        installVCBadge = input("> ")
+        keys = ("FFlagVoiceBetaBadge", "FFlagTopBarUseNewBadge", "FFlagEnableBetaBadgeLearnMore", "FFlagBetaBadgeLearnMoreLinkFormview", "FFlagControlBetaBadgeWithGuac")
+        if isYes(installVCBadge):
+            for k in keys: generated_json[k] = "false"
+        elif isRequestClose(installVCBadge): printMainMessage("Exiting garden.."); return
+        elif isNo(installVCBadge):
+            for k in keys: generated_json[k] = "true"
+    def fix_shutter_animations(self, generated_json: dict):
+        printWarnMessage("--- Stutter Animations Fix ---")
+        printMainMessage("Would you like to install the stutter animations fix? (y/n)")
+        terminal.print_ansi("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
+        installStutterAnimation = input("> ")
+        if isYes(installStutterAnimation) == True:  generated_json["DFIntTimestepArbiterThresholdCFLThou"] = "300"
+        elif isRequestClose(installStutterAnimation) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installStutterAnimation) == True: generated_json["DFIntTimestepArbiterThresholdCFLThou"] = None
+    def disable_wifi_disconnect(self, generated_json: dict):
+        printWarnMessage("--- Disable Wi-Fi Disconnect ---")
+        printMainMessage("Would you like to disable disconnecting from servers when wifi is changed on the client? (y/n)")
+        terminal.print_ansi("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
+        installWifiConnect = input("> ")
+        if isYes(installWifiConnect) == True:  generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "true"
+        elif isRequestClose(installWifiConnect) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installWifiConnect) == True: generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "false"
+    def rename_connections_to_friends(self, generated_json: dict):
+        printWarnMessage("--- Rename Connections to Friends ---")
+        printMainMessage("Would you like to enable renaming Connections back to Friends on the client? (y/n)")
+        installConnectionsRename = input("> ")
+        keys = (
+            "FFlagLuaAppRenameFriendsToConnectionsEdp",
+            "FFlagRenameFriendsToConnections",
+            "FFlagRenameFriendsToConnectionsAppChat2",
+            "FFlagRenameFriendsToConnectionsCoreUI",
+            "FFlagRenameFriendsToConnectionsFriendsMenu",
+            "FFlagRenameFriendsToConnectionsFriendsPage",
+            "FFlagRenameFriendsToConnectionsPartyLobby",
+            "FFlagRenameFriendsToConnectionsProfile",
+            "FFlagRenameFriendsToConnectionsWebviewHeading"
+        )
+        if isYes(installConnectionsRename):
+            for k in keys: generated_json[k] = "false"
+        elif isRequestClose(installConnectionsRename): printMainMessage("Exiting garden.."); return
+        elif isNo(installConnectionsRename):
+            for k in keys: generated_json[k] = "true"
+    def increase_fps_1(self, generated_json: dict):
+        printWarnMessage("--- Increase FPS #1 ---")
+        printMainMessage("Would you like to enable increasing FPS using pack 1? (y/n)")
+        terminal.print_ansi("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
+        installIncreaseFPS1 = input("> ")
+        if isYes(installIncreaseFPS1) == True:  
+            generated_json["FFlagDebugDisableTelemetryEphemeralCounter"] = "true"
+            generated_json["FFlagDebugDisableTelemetryEphemeralStat"] = "true"
+            generated_json["FFlagDebugDisableTelemetryEventIngest"] = "true"
+            generated_json["FFlagDebugDisableTelemetryPoint"] = "true"
+            generated_json["FFlagDebugDisableTelemetryV2Counter"] = "true"
+            generated_json["FFlagDebugDisableTelemetryV2Event"] = "true"
+            generated_json["FFlagDebugDisableTelemetryV2Stat"] = "true"
+        elif isRequestClose(installIncreaseFPS1) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installIncreaseFPS1) == True:
+            generated_json["FFlagDebugDisableTelemetryEphemeralCounter"] = "false"
+            generated_json["FFlagDebugDisableTelemetryEphemeralStat"] = "false"
+            generated_json["FFlagDebugDisableTelemetryEventIngest"] = "false"
+            generated_json["FFlagDebugDisableTelemetryPoint"] = "false"
+            generated_json["FFlagDebugDisableTelemetryV2Counter"] = "false"
+            generated_json["FFlagDebugDisableTelemetryV2Event"] = "false"
+            generated_json["FFlagDebugDisableTelemetryV2Stat"] = "false"
+    def increase_fps_2(self, generated_json: dict):
+        printWarnMessage("--- Increase FPS #2 ---")
+        printMainMessage("Would you like to enable increasing FPS using pack 2 (comfort mode)? (y/n)")
+        terminal.print_ansi("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
+        installIncreaseFPS2 = input("> ")
+        if isYes(installIncreaseFPS2) == True:  
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistance"] = 250
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL12"] = 500
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL23"] = 750
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL34"] = 1000
+            generated_json["DFIntTextureQualityOverride"] = 1
+            generated_json["FFlagDisablePostFx"] = "true"
+        elif isRequestClose(installIncreaseFPS2) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installIncreaseFPS2) == True:
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistance"] = None
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL12"] = None
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL23"] = None
+            generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL34"] = None
+            generated_json["DFIntTextureQualityOverride"] = None
+            generated_json["FFlagDisablePostFx"] = None
+    def reduce_ping(self, generated_json: dict):
+        printWarnMessage("--- Reduce Ping ---")
+        printMainMessage("Would you like to enable reducing ping flags? (y/n)")
+        terminal.print_ansi("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
+        installReducePing = input("> ")
+        if isYes(installReducePing):  
+            generated_json.update({
+                "DFIntConnectionMTUSize": 900,
+                "FIntRakNetResendBufferArrayLength": "128",
+                "FFlagOptimizeNetwork": "True",
+                "FFlagOptimizeNetworkRouting": "True",
+                "FFlagOptimizeNetworkTransport": "True",
+                "FFlagOptimizeServerTickRate": "True",
+                "DFIntServerPhysicsUpdateRate": "60",
+                "DFIntServerTickRate": "60",
+                "DFIntRakNetResendRttMultiple": "1",
+                "DFIntRaknetBandwidthPingSendEveryXSeconds": "1",
+                "DFIntOptimizePingThreshold": "50",
+                "DFIntPlayerNetworkUpdateQueueSize": "20",
+                "DFIntPlayerNetworkUpdateRate": "60",
+                "DFIntNetworkPrediction": "120",
+                "DFIntNetworkLatencyTolerance": "1",
+                "DFIntMinimalNetworkPrediction": "0.1"
+            })
+        elif isRequestClose(installReducePing): printMainMessage("Exiting garden.."); return
+        elif isNo(installReducePing):
+            for k in self.settings["Reduce Ping"]["fflags"]: generated_json[k] = None
+    def limit_videos_playing(self, generated_json: dict):
+        printWarnMessage("--- Limit Videos Playing ---")
+        printMainMessage("Would you like to set a number of Videos that can be played in-game on the client? (y/n)")
+        terminal.print_ansi("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
+        installLimitVideos = input("> ")
+        if isYes(installLimitVideos) == True:
+            printMainMessage("Input the number of videos you would like to limit:")
+            installLimitVideosNum = input("> ")
+            if installLimitVideosNum.isdigit(): generated_json["DFIntVideoMaxNumberOfVideosPlaying"] = str(int(installLimitVideosNum))
+            else:
+                printYellowMessage("Disabled limit due to invalid prompt.")
+                generated_json["DFIntVideoMaxNumberOfVideosPlaying"] = None
+        elif isRequestClose(installLimitVideos) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installLimitVideos) == True: generated_json["DFIntVideoMaxNumberOfVideosPlaying"] = None
+    def limit_animations_playing(self, generated_json: dict):
+        printWarnMessage("--- Limit Animations Playing ---")
+        printMainMessage("Would you like to set a number of Animations that can be played in-game on the client? (y/n)")
+        installLimitAnimations = input("> ")
+        if isYes(installLimitAnimations) == True:
+            printMainMessage("Input the number of animations you would like to limit:")
+            installLimitAnimationsNum = input("> ")
+            if installLimitAnimationsNum.isdigit(): generated_json["DFIntMaxActiveAnimationTracks"] = str(int(installLimitAnimationsNum))
+            else:
+                printYellowMessage("Disabled limit due to invalid prompt.")
+                generated_json["DFIntMaxActiveAnimationTracks"] = None
+        elif isRequestClose(installLimitAnimations) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installLimitAnimations) == True: generated_json["DFIntMaxActiveAnimationTracks"] = None
+    def disable_foundation_mode(self, generated_json: dict):
+        printWarnMessage("--- Disable Foundation Mode ---")
+        printMainMessage("Would you like to disable Foundation mode on your client? (This is the new layout Roblox added) (y/n)")
+        installDisableFoundationMode = input("> ")
+        if isYes(installDisableFoundationMode) == True:
+            generated_json["FFlagLuaAppUseUIBloxColorPalettes1"] = "true"
+            generated_json["FFlagUIBloxUseNewThemeColorPalettes"] = "true"
+            generated_json["FFlagLuaAppEnableFoundationColors7"] = "false"
+        elif isRequestClose(installDisableFoundationMode) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installDisableFoundationMode) == True:
+            generated_json["FFlagLuaAppUseUIBloxColorPalettes1"] = "false"
+            generated_json["FFlagUIBloxUseNewThemeColorPalettes"] = "false"
+            generated_json["FFlagLuaAppEnableFoundationColors7"] = "true"
+    def custom_disconnect_message(self, generated_json: dict):
+        printWarnMessage("--- Custom Disconnect Message ---")
+        printMainMessage("Would you like to use your own disconnect message? (reconnect button will disappear) (y/n)")
+        installCustomDisconnect = input("> ")
+        if isYes(installCustomDisconnect) == True:
+            generated_json["FFlagReconnectDisabled"] = "true"
+            printMainMessage("Enter the Disconnect Message below:")
+            generated_json["FStringReconnectDisabledReason"] = input("> ")
+        elif isRequestClose(installCustomDisconnect) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installCustomDisconnect) == True:
+            generated_json["FFlagReconnectDisabled"] = "false"
+            generated_json["FStringReconnectDisabledReason"] = None
+    def ability_to_hide_ui(self, generated_json: dict):
+        printWarnMessage("--- Hide UI ---")
+        printMainMessage("Would you like to enable the ability to hide GUIs? (y/n)")
+        installHideUI = input("> ")
+        if isYes(installHideUI) == True:
+            printMainMessage("Enter a Group ID that you're currently in so this flag can work:")
+            generated_json["DFIntCanHideGuiGroupId"] = input("> ")
+            if main_os == "Windows":
+                printMainMessage("Combinations for hiding:")
+                printMainMessage("Ctrl+Shift+B = Toggles BillboardGuis and SurfaceGuis")
+                printMainMessage("Ctrl+Shift+C = Toggles PlayerGui")
+                printMainMessage("Ctrl+Shift+G = Toggles CoreGui")
+                printMainMessage("Ctrl+Shift+N = Toggles GUIs that appear above players")
+            elif main_os == "Darwin":
+                printMainMessage("Combinations for hiding:")
+                printMainMessage("Command+Shift+B = Toggles BillboardGuis and SurfaceGuis")
+                printMainMessage("Command+Shift+C = Toggles PlayerGui")
+                printMainMessage("Command+Shift+G = Toggles CoreGui")
+                printMainMessage("Command+Shift+N = Toggles GUIs that appear above players")
+            else:
+                printMainMessage("Exiting garden..")
+                return False
+        elif isRequestClose(installHideUI) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installHideUI) == True: generated_json["DFIntCanHideGuiGroupId"] = None
+    def quick_connect(self, generated_json: dict):
+        printWarnMessage("--- Quick Connect ---")
+        printMainMessage("Would you like to install Quick Connect on your client? (y/n)")
+        printErrorMessage("WARNING! This can be buggy and may cause issues on your Roblox experience!!!")
+        installQuickConnect = input("> ")
+        if isYes(installQuickConnect) == True: generated_json["FFlagEnableQuickGameLaunch"] = "true"
+        elif isRequestClose(installQuickConnect) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installQuickConnect) == True: generated_json["FFlagEnableQuickGameLaunch"] = "false"
+    def pre_rendering(self, generated_json: dict):
+        printWarnMessage("--- Pre-Rendering ---")
+        printMainMessage("Would you like to enable Pre-Rendering on the client? (y/n)")
+        printYellowMessage("This may conclude a 25% Performance Boost but may cause compatibility issues in games.")
+        terminal.print_ansi("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
+        installPreRendering = input("> ")
+        if isYes(installPreRendering) == True: generated_json["FFlagMovePrerender"] = "true"
+        elif isRequestClose(installPreRendering) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installPreRendering) == True: generated_json["FFlagMovePrerender"] = "false"
+
+    # Studio Only
+    def default_to_select_tool(self, generated_json: dict):
+        if not self.is_studio: return
+        printWarnMessage("--- Default to Select Tool ---")
+        printMainMessage("Would you like to enable defaulting to the Select tool when in a place? (y/n)")
+        installSelectTool = input("> ")
+        if isYes(installSelectTool) == True: generated_json["FFlagDefaultToSelectTool"] = True
+        elif isRequestClose(installSelectTool) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installSelectTool) == True: generated_json["FFlagDefaultToSelectTool"] = False
+    def materials_generator(self, generated_json: dict):
+        if not self.is_studio: return
+        printWarnMessage("--- Enable Materials Generator ---")
+        printMainMessage("Would you like to enable materials generator? (y/n)")
+        installMaterialsGen = input("> ")
+        if isYes(installMaterialsGen) == True: generated_json["FFlagEnableMaterialGenerator"] = True
+        elif isRequestClose(installMaterialsGen) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installMaterialsGen) == True: generated_json["FFlagEnableMaterialGenerator"] = False
+    def enable_ragdoll_death_animation(self, generated_json: dict):
+        if not self.is_studio: return
+        printWarnMessage("--- Enable Ragdoll Death Animation ---")
+        printMainMessage("Would you like to enable the ragdoll death animation? (y/n)")
+        installRagdoll = input("> ")
+        if isYes(installRagdoll) == True: generated_json["DFStringDefaultAvatarDeathType"] = "Ragdoll"
+        elif isRequestClose(installRagdoll) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installRagdoll) == True: generated_json["DFStringDefaultAvatarDeathType"] = None
+    def assistant_code_generation(self, generated_json: dict):
+        if not self.is_studio: return
+        printWarnMessage("--- Enable Assistant Code Generation ---")
+        printMainMessage("Would you like to allow the assistant to generate code? (y/n)")
+        installAssistantCode = input("> ")
+        if isYes(installAssistantCode) == True: generated_json["FFlagLuauCodegen"] = True
+        elif isRequestClose(installAssistantCode) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installAssistantCode) == True: generated_json["FFlagLuauCodegen"] = False
+    def enable_multi_select(self, generated_json: dict):
+        if not self.is_studio: return
+        printWarnMessage("--- Enable Multi Select ---")
+        printMainMessage("Would you like to enable multi selecting? (y/n)")
+        installMultiSelect = input("> ")
+        if isYes(installMultiSelect) == True: generated_json["FFlagMultiSelect"] = True
+        elif isRequestClose(installMultiSelect) == True:
+            printMainMessage("Exiting garden..")
+            return False
+        elif isNo(installMultiSelect) == True: generated_json["FFlagMultiSelect"] = False
+    def enable_old_explorer(self, generated_json: dict):
+        if not self.is_studio: return
+        printWarnMessage("--- Enable Old Explorer ---")
+        printMainMessage("Would you like to enable the Old Explorer and disable the new explorer? (y/n)")
+        installOldExplorer = input("> ")
+        if isYes(installOldExplorer):
+            for ind in range(1, 12): generated_json[f"FFlagKillOldExplorer{ind}"] = False
+        elif isRequestClose(installOldExplorer): printMainMessage("Exiting garden.."); return
+        elif isNo(installOldExplorer):
+            for ind in range(1, 12): generated_json[f"FFlagKillOldExplorer{ind}"] = True
 Main = Handler
 
 # Main Script
+def getUserId(rbxm):
+    app_settings = rbxm.getRobloxAppSettings()
+    logged_in = app_settings.get("loggedInUser")
+    if logged_in and logged_in.get("id"): return logged_in.get("id")
+    while True:
+        printMainMessage("Please input your User ID! This can be found on your profile in the URL: https://www.roblox.com/users/XXXXXXXX/profile")
+        uid = input("> ")
+        if uid.isdigit(): return uid
+        elif isRequestClose(uid):
+            printMainMessage("Ending installation..")
+            return None
+        printWarnMessage("Let's try again!")
+def getIfStudio():
+    while True:
+        printMainMessage("Please select the type of Roblox would you like to install to!")
+        printMainMessage("[1] = Roblox Player")
+        printMainMessage("[2] = Roblox Studio")
+        choice = input("> ")
+        if choice == "1": return False
+        elif choice == "2": return True
+def generateMenuSelection(options: typing.List[dict], before_input: str="", star_option: str="", send_input_response: bool=False): 
+    main_ui_options = {}
+    options = sorted(options, key=lambda x: x["index"])
+    for count, item in enumerate(options, 1):
+        key = str(count)
+        printMainMessage(f"[{key}] {item['message']}")
+        main_ui_options[key] = item
+    if star_option: printMainMessage(f"[*] {star_option}")
+    if before_input: printMainMessage(before_input)
+    res = input("> ")
+    if send_input_response: return res
+    return main_ui_options.get(res)
 def main():
-    handler = Handler()
-    if orangeblox_mode == False:
-        colors_class.clear_console()
-        if main_os == "Windows":
-            printWarnMessage("-----------")
-            printWarnMessage("Welcome to Roblox Manager!")
-        elif main_os == "Darwin":
+    rbxm = Handler()
+    if not orangeblox_mode:
+        terminal.clear()
+        if main_os in ("Windows", "Darwin"):
             printWarnMessage("-----------")
             printWarnMessage("Welcome to Roblox Manager!")
         else:
-            printErrorMessage("Please run this script on macOS/Windows.")
+            printErrorMessage("Please run this script on macOS or Windows.")
             return
         printWarnMessage("Made by Efaz from efaz.dev!")
         printWarnMessage(f"v{script_version}")
         printWarnMessage("-----------")
-        def waitForInternet():
-            if pip_class.getIfConnectedToInternet() == False:
-                printWarnMessage("--- Waiting for Internet ---")
-                printMainMessage("Please connect to your internet in order to continue! If you're connecting to a VPN, try reconnecting.")
-                while pip_class.getIfConnectedToInternet() == False: time.sleep(0.05)
-                return True
-        if waitForInternet() == True: printWarnMessage("-----------")
+        if not pip_class.getIfConnectedToInternet():
+            printWarnMessage("--- Waiting for Internet ---")
+            printMainMessage("Please connect to your internet in order to continue! If you're connecting to a VPN, try reconnecting.")
+            while not pip_class.getIfConnectedToInternet(): time.sleep(0.5)
+            printWarnMessage("-----------")
+        import platform
         if main_os == "Windows": printMainMessage(f"System OS: {main_os} ({platform.version()})")
         elif main_os == "Darwin": printMainMessage(f"System OS: {main_os} (macOS {platform.mac_ver()[0]})")
-        else:
-            input("> ")
-            return
-        if not pip_class.osSupported(windows_build=17763, macos_version=(10,15,0)):
+        if not pip_class.osSupported(windows_build=17763, macos_version=(11,0,0)):
             if main_os == "Windows": printErrorMessage("Roblox Manager is only supported for Windows 10.0.17763 (October 2018) or higher. Please update your operating system in order to continue!")
-            elif main_os == "Darwin": printErrorMessage("Roblox Manager is only supported for macOS 10.15 (Catalina) or higher. Please update your operating system in order to continue!")
+            elif main_os == "Darwin": printErrorMessage("Roblox Manager is only supported for macOS 11.0 (Big Sur) or higher. Please update your operating system in order to continue!")
             input("> ")
             return
         printMainMessage(f"Python Version: {pip_class.getCurrentPythonVersion()}{pip_class.getIfPythonVersionIsBeta() and ' (BETA)' or ''}")
@@ -2377,18 +3883,17 @@ def main():
                 printErrorMessage("Please update your current installation of Python above 3.11.0")
                 input("> ")
                 return
-            else:
-                latest_python = pip_class.getLatestPythonVersion()
-                printWarnMessage("--- Python Update Required ---")
-                printMainMessage("Hello! In order to use Roblox Manager, you'll need to install Python 3.11 or higher in order to continue. ")
-                printMainMessage(f"If you wish, you may install Python {latest_python} by typing \"y\" and continue.")
-                printMainMessage("Otherwise, you may close the app by just continuing without typing.")
-                if isYes(input("> ")) == True:
-                    pip_class.pythonInstall(latest_python)
-                    printSuccessMessage(f"If installed correctly, Python {latest_python} should be available to be used!")
-                    printSuccessMessage("Please restart the script to install!")
-                    input("> ")
-                return
+            latest_python = pip_class.getLatestPythonVersion()
+            printWarnMessage("--- Python Update Required ---")
+            printMainMessage("Hello! In order to use Roblox Manager, you'll need to install Python 3.11 or higher in order to continue. ")
+            printMainMessage(f"If you wish, you may install Python {latest_python} by typing \"y\" and continue.")
+            printMainMessage("Otherwise, you may close the app by just continuing without typing.")
+            if isYes(input("> ")):
+                pip_class.pythonInstall(latest_python)
+                printSuccessMessage(f"If installed correctly, Python {latest_python} should be available to be used!")
+                printSuccessMessage("Please restart the script to install!")
+                input("> ")
+            return
         if main_os == "Windows":
             if not os.path.exists(windows_dir):
                 printErrorMessage("The Roblox Website App Path doesn't exist. Please install Roblox from your web browser in order to use!")
@@ -2397,140 +3902,100 @@ def main():
             if not os.path.exists(macOS_dir):
                 printErrorMessage("The Roblox Website App Path doesn't exist. Please install Roblox from your web browser in order to use!")
                 return
+            installed_roblox_version = rbxm.getCurrentClientVersion()
+            if installed_roblox_version["success"]: printMainMessage(f"Current Roblox Version: {installed_roblox_version['version']}")
             else:
-                installed_roblox_version = handler.getCurrentClientVersion()
-                if installed_roblox_version["success"] == True: printMainMessage(f"Current Roblox Version: {installed_roblox_version['version']}")
-                else:
-                    printErrorMessage("Something went wrong trying to determine your current Roblox version.")
-                    input("> ")
-                    return
+                printErrorMessage("Something went wrong trying to determine your current Roblox version.")
+                input("> ")
+                return
         printWarnMessage("-----------")
     else:
-        if main_os == "Windows": printWarnMessage(f"Starting Roblox Manager v{script_version}!")
-        elif main_os == "Darwin": printWarnMessage(f"Starting Roblox Manager v{script_version}!")
+        if main_os in ("Windows", "Darwin"): printWarnMessage(f"Starting Roblox Manager v{script_version}!")
         else:
-            printErrorMessage("Please run this script on macOS/Windows.")
+            printErrorMessage("Please run this script on macOS or Windows.")
             return
         printWarnMessage("--------------------")
-
-    def getUserId():
-        app_settings = handler.getRobloxAppSettings()
-        if app_settings.get("loggedInUser") and app_settings.get("loggedInUser").get("id"): return app_settings.get("loggedInUser").get("id")
-        printMainMessage("Please input your User ID! This can be found on your profile in the URL: https://www.roblox.com/users/XXXXXXXX/profile")
-        id = input("> ")
-        if id.isdigit(): return id
-        elif isRequestClose(id):
-            printMainMessage("Ending installation..")
-            return
-        else:
-            printWarnMessage("Let's try again!")
-            return getUserId()
-    def getIfStudio():
-        printMainMessage("Please select the type of Roblox would you like to install to!")
-        printMainMessage("[1] = Roblox Player")
-        printMainMessage("[2] = Roblox Studio")
-        id = input("> ")
-        if id == "1": return False
-        elif id == "2": return True
-        else: return getIfStudio()
-    def generateMenuSelection(options: typing.Dict[str, str], before_input: str="", star_option: str="", send_input_response: bool=False): 
-        main_ui_options = {}
-        options = sorted(options, key=lambda x: x["index"])
-        count = 0
-        for i in options:
-            count += 1
-            printMainMessage(f"[{str(count)}] {i['message']}"); main_ui_options[str(count)] = i
-            main_ui_options[str(count)] = i
-        if not (star_option == ""): printMainMessage(f"[*] {star_option}")
-        if not (before_input == ""): printMainMessage(before_input)
-        
-        res = input("> ")
-        if send_input_response == True: return res
-        if main_ui_options.get(res): return main_ui_options.get(res)
-        else: return None
-
-    # Information
-    user_id = getUserId()
-    is_studio = getIfStudio()
-    generated_json = handler.getCurrentFastFlags(studio=is_studio)
-    allowed_flags = handler.getFastFlagsAllowlist().get("allowlist", []) if is_studio == False else []
-    toggled_viewing_unallowed = False
+    user_id = getUserId(rbxm)
     if not user_id: return
-
-    # Important Information
+    is_studio = getIfStudio()
+    generated_json = rbxm.getCurrentFastFlags(studio=is_studio)
+    allowed_flags = set(rbxm.getFastFlagsAllowlist().get("allowlist", ())) if not is_studio else set()
+    toggled_viewing_unallowed = False
     printWarnMessage("--- Important Information ---")
     printMainMessage("October 5th, 2025 - v2.4.5")
     printMainMessage("Due to some updates by Roblox, a lot of the flags that are used below will no longer work because Roblox decided to do a whitelist on the flags you can use.\nIf you want to, you can still select them below just in case they're allowed back by Roblox.")
     printMainMessage("Please know this only applies to Roblox Player and not Roblox Studio.")
-
-    # Setup Information
     printWarnMessage("--- Setup Information ---")
     printMainMessage(f"Roblox User ID: {user_id}")
-    printMainMessage(f"Install to Studio: {is_studio==True}")
+    printMainMessage(f"Install to Studio: {bool(is_studio)}")
+    def parseFormattedFlagValue(user_input: str):
+        if "|" not in user_input: return user_input
+        input_split, final_value = user_input.split("|", 1)
+        try:
+            if input_split == "int": return int(final_value)
+            elif input_split == "float": return float(final_value)
+            elif input_split in ("null", "None"): return None
+            elif input_split == "bool": return final_value.lower() == "true"
+        except ValueError: return None
+        return user_input
+    def handle_saving():
+        if not orangeblox_mode:
+            printWarnMessage("--- Installation Mode ---")
+            printMainMessage("[y/yes] = Install/Reinstall Flags")
+            printMainMessage("[n/no/(*)] = Cancel Install")
+            printMainMessage("[j/json] = Get JSON Settings")
+            printMainMessage("[nm/no-merge] = Don't Merge Settings with Previous Settings")
+            printMainMessage("[f/flat] = Flat JSON Install")
+            printMainMessage("[fnm/flat-no-merge] = Flat-No-Merge Install")
+            printMainMessage("[r/reset] = Reset Settings")
+            select_mode = input("> ").lower()
+            if isYes(select_mode): printMainMessage("Selected Mode: Install/Reinstall Flags")
+            elif select_mode in ("j", "json"): printMainMessage("Selected Mode: Get JSON Settings")
+            elif select_mode in ("nm", "no-merge"): printMainMessage("Selected Mode: Don't Merge Settings with Previous Settings")
+            elif select_mode in ("f", "flat"): printMainMessage("Selected Mode: Flat JSON Install")
+            elif select_mode in ("fnm", "flat-no-merge"): printMainMessage("Selected Mode: Flat-No-Merge Install")
+            elif select_mode in ("r", "reset"): printMainMessage("Selected Mode: Reset Settings")
+            else: printMainMessage("Ending installation.."); return
 
-    # Menu System
+            printWarnMessage("--- Installation Ready! ---")
+            printMainMessage("Settings are now finished and now ready for setup!")
+            printMainMessage("Would you like to continue with the fast flag installation? (y/n)")
+            printErrorMessage("WARNING! This will force-quit any open Roblox windows! Please close them now before continuing in order to prevent data loss!")
+            if isYes(input("> ")):
+                if isYes(select_mode): rbxm.installFastFlags(generated_json, studio=is_studio, main=True)
+                elif select_mode in ("j", "json"):
+                    printMainMessage("Generated JSON:")
+                    printMainMessage(json.dumps(generated_json))
+                elif select_mode in ("nm", "no-merge"): rbxm.installFastFlags(generated_json, merge=False, studio=is_studio, main=True)
+                elif select_mode in ("f", "flat"): rbxm.installFastFlags(generated_json, flat=True, studio=is_studio, main=True)
+                elif select_mode in ("fnm", "flat-no-merge"): rbxm.installFastFlags(generated_json, merge=False, flat=True, studio=is_studio, main=True)
+                elif select_mode in ("r", "reset"): rbxm.installFastFlags({}, studio=is_studio, main=True)
+                else: printMainMessage("Ending installation..")
+            else: printMainMessage("Ending installation..")
+        else:
+            printWarnMessage("--- Saving Ready! ---")
+            printMainMessage("Are you sure you would like to save these FFlags in the bootstrap system? (y/n)")
+            if not isNo(input("> ")): rbxm.installFastFlags(generated_json, endRobloxInstances=False, studio=is_studio, main=True)
     def menu():
-        nonlocal generated_json
-        nonlocal toggled_viewing_unallowed
-        printWarnMessage("--- Current Fast Flags ---")
-        generating_list = []
-        for i, v in generated_json.items():
-            if not allowed_flags or i in allowed_flags or toggled_viewing_unallowed == True: generating_list.append({"index": 1, "message": f"{i} = {v} [{type(v).__name__}]", "i": i, "v": v})
-        generating_list.append({"index": 2, "message": ts(f"Add New Flags")})
-        generating_list.append({"index": 3, "message": ts(f"Go to Flag Garden")})
-        generating_list.append({"index": 4, "message": ts("Hide Unallowed Flags") if toggled_viewing_unallowed else ts("View Unallowed Flags")})
-        generating_list.append({"index": 5, "message": ts(f"Clear All Fast Flags")})
-        generating_list.append({"index": 6, "message": ts(f"Exit without Saving")})
-        result = generateMenuSelection(generating_list, star_option=ts("Save & Exit"))
-        def handle_saving():
-            # Installation Mode
-            if orangeblox_mode == False:
-                printWarnMessage("--- Installation Mode ---")
-                printMainMessage("[y/yes] = Install/Reinstall Flags")
-                printMainMessage("[n/no/(*)] = Cancel Install")
-                printMainMessage("[j/json] = Get JSON Settings")
-                printMainMessage("[nm/no-merge] = Don't Merge Settings with Previous Settings")
-                printMainMessage("[f/flat] = Flat JSON Install")
-                printMainMessage("[fnm/flat-no-merge] = Flat-No-Merge Install")
-                printMainMessage("[r/reset] = Reset Settings")
-                select_mode = input("> ")
-                if isYes(select_mode) == True: printMainMessage("Selected Mode: Install/Reinstall Flags")
-                elif select_mode.lower() == "j" or select_mode.lower() == "json": printMainMessage("Selected Mode: Get JSON Settings")
-                elif select_mode.lower() == "nm" or select_mode.lower() == "no-merge": printMainMessage("Selected Mode: Don't Merge Settings with Previous Settings")
-                elif select_mode.lower() == "f" or select_mode.lower() == "flat": printMainMessage("Selected Mode: Flat JSON Install")
-                elif select_mode.lower() == "fnm" or select_mode.lower() == "flat-no-merge": printMainMessage("Selected Mode: Flat-No-Merge Install")
-                elif select_mode.lower() == "r" or select_mode.lower() == "reset": printMainMessage("Selected Mode: Reset Settings")
-                else: printMainMessage("Ending installation.."); return
-            else: select_mode = "y"
-
-            # Installation
-            if orangeblox_mode == False:
-                printWarnMessage("--- Installation Ready! ---")
-                printMainMessage("Settings are now finished and now ready for setup!")
-                printMainMessage("Would you like to continue with the fast flag installation? (y/n)")
-                printErrorMessage("WARNING! This will force-quit any open Roblox windows! Please close them now before continuing in order to prevent data loss!")
-                install_now = input("> ")
-                if isYes(install_now) == True:
-                    if isYes(select_mode) == True: handler.installFastFlags(generated_json, studio=is_studio, main=True)
-                    elif select_mode.lower() == "j" or select_mode.lower() == "json":
-                        printMainMessage("Generated JSON:")
-                        printMainMessage(json.dumps(generated_json))
-                        return
-                    elif select_mode.lower() == "nm" or select_mode.lower() == "no-merge": handler.installFastFlags(generated_json, merge=False, studio=is_studio, main=True)
-                    elif select_mode.lower() == "f" or select_mode.lower() == "flat": handler.installFastFlags(generated_json, flat=True, studio=is_studio, main=True)
-                    elif select_mode.lower() == "fnm" or select_mode.lower() == "flat-no-merge": handler.installFastFlags(generated_json, merge=False, flat=True, studio=is_studio, main=True)
-                    elif select_mode.lower() == "r" or select_mode.lower() == "reset": handler.installFastFlags({}, studio=is_studio, main=True)
-                    else: printMainMessage("Ending installation.."); return
-                else: printMainMessage("Ending installation.."); return
-            else:
-                printWarnMessage("--- Saving Ready! ---")
-                printMainMessage("Are you sure you would like to save these FFlags in the bootstrap system? (y/n)")
-                install_now = input("> ")
-                if isNo(install_now) == True: return
-                else: handler.installFastFlags(generated_json, endRobloxInstances=False, studio=is_studio, main=True)
-        if result:
-            if result.get("index") == 1:
-                # Edit Fast Flag
+        nonlocal generated_json, toggled_viewing_unallowed
+        while True:
+            printWarnMessage("--- Current Fast Flags ---")
+            generating_list = [
+                {"index": 1, "message": f"{i} = {v} [{type(v).__name__}]", "i": i, "v": v}
+                for i, v in generated_json.items()
+                if not allowed_flags or i in allowed_flags or toggled_viewing_unallowed
+            ]
+            generating_list.extend([
+                {"index": 2, "message": ts("Add New Flags")},
+                {"index": 3, "message": ts("Go to Flag Garden")},
+                {"index": 4, "message": ts("Hide Unallowed Flags") if toggled_viewing_unallowed else ts("View Unallowed Flags")},
+                {"index": 5, "message": ts("Clear All Fast Flags")},
+                {"index": 6, "message": ts("Exit without Saving")}
+            ])
+            result = generateMenuSelection(generating_list, star_option=ts("Save & Exit"))
+            if not result: return handle_saving()
+            ind = result.get("index")
+            if ind == 1:
                 key = result.get('i')
                 value = result.get('v')
                 printWarnMessage(f"--- Editing Flag: {key} ---")
@@ -2544,42 +4009,33 @@ def main():
                 try:
                     user_input = input("> ")
                     if "|" in user_input:
-                        def attempt_format(func, val):
-                            try: return func(val)
-                            except: return None
-                        input_split = user_input[:user_input.find("|")]
-                        final_value = user_input[user_input.find("|")+1:]
-                        if input_split == "int": user_input = attempt_format(int, final_value)
-                        elif input_split == "float": user_input = attempt_format(float, final_value)
-                        elif input_split == "null" or input_split == "None": user_input = None
-                        elif input_split == "bool": user_input = final_value.lower()=="true"
+                        user_input = parseFormattedFlagValue(user_input)
                     elif user_input.lower() == "delete":
-                        generated_json.pop(key)
+                        generated_json.pop(key, None)
                         printSuccessMessage(f"Successfully deleted flag: {key}!")
-                        return menu()
+                        continue
                     elif user_input.lower() == "back":
                         printMainMessage("Returning to menu..")
-                        return menu()
+                        continue
                     generated_json[key] = user_input
                     printSuccessMessage(f"Successfully edited flag: {key} to value: {user_input} [{type(user_input).__name__}]!")
                 except KeyboardInterrupt: printMainMessage("Returning to menu..")
                 except Exception as e: printErrorMessage(f"Unable to edit value.. Exception: {str(e)}")
-            elif result.get("index") == 2:
-                # Add Fast Flags
-                pre_generating_list = []
-                pre_generating_list.append({"index": 1, "message": f"Add Manually"})
-                pre_generating_list.append({"index": 2, "message": f"Add using JSON"})
-                printWarnMessage(f"--- Select Adding Method ---")
+            elif ind == 2:
+                pre_generating_list = [
+                    {"index": 1, "message": "Add Manually"},
+                    {"index": 2, "message": "Add using JSON"}
+                ]
+                printWarnMessage("--- Select Adding Method ---")
                 printErrorMessage("Please check what the flags actually do!! You will be responsible for what flags are enabled through this option.")
                 printErrorMessage("Any flag that'll cause you to get banned is solely on your decisions.")
                 pre_result = generateMenuSelection(pre_generating_list, star_option="Return to menu")
                 if pre_result:
                     try:
                         if pre_result.get("index") == 1:
-                            printWarnMessage(f"--- Add Manually ---")
+                            printWarnMessage("--- Add Manually ---")
                             printMainMessage("Please enter the flag to add to the list:")
                             adding_key = input("> ")
-                            value = result.get('v')
                             printWarnMessage(f"--- Adding Flag: {adding_key} ---")
                             printMainMessage("Please enter the value for this flag! (Type \"back\" to go back!)")
                             printMainMessage("You may also format the value but separating the actual value using |. For example:")
@@ -2589,795 +4045,42 @@ def main():
                             printMainMessage("bool|true = Will set value to boolean true")
                             user_input = input("> ")
                             if "|" in user_input:
-                                def attempt_format(func, val):
-                                    try: return func(val)
-                                    except: return None
-                                input_split = user_input[:user_input.find("|")]
-                                final_value = user_input[user_input.find("|")+1:]
-                                if input_split == "int": user_input = attempt_format(int, final_value)
-                                elif input_split == "float": user_input = attempt_format(float, final_value)
-                                elif input_split == "null" or input_split == "None": user_input = None
-                                elif input_split == "bool": user_input = final_value.lower()=="true"
+                                user_input = parseFormattedFlagValue(user_input)
                             elif user_input.lower() == "back":
                                 printMainMessage("Returning to menu..")
-                                return menu()
+                                continue
                             generated_json[adding_key] = user_input
                             printSuccessMessage(f"Successfully added flag: {adding_key} to value: {user_input} [{type(user_input).__name__}]!")
                         elif pre_result.get("index") == 2:
                             printMainMessage("Please input the JSON text below:")
                             printErrorMessage("FLAGS MAY BREAK YOUR ROBLOX INSTALLATION. PLEASE MAKE SURE TO BE CAREFUL OF WHAT YOU PUT HERE!")
-                            js = input("> ")
-                            js = json.loads(js)
+                            js = json.loads(input("> "))
                             if not isinstance(js, dict): raise Exception("Not dictionary")
                             printMainMessage("Are you sure you would like to use this fast flag JSON?")
                             for i, v in js.items(): printMainMessage(f"[{i}] {v} [{type(v).__name__}]")
-                            if not (isYes(input("> ")) == True): 
+                            if not isYes(input("> ")):
                                 printMainMessage("Returning to menu..")
-                                return menu()
-                            for i, v in js.items(): generated_json[i] = v
+                                continue
+                            generated_json.update(js)
                     except KeyboardInterrupt: printMainMessage("Returning to menu..")
                     except Exception as e: printErrorMessage(f"Unable to add flag. Exception: {str(e)}")
                 else: printMainMessage("Returning to menu..")
-            elif result.get("index") == 3:
-                # Flag Garden
-
-                # Additional Message
-                if is_studio == True: printMainMessage("Alright! So, we will start with flags that are available for the Roblox player to be run in the playtest window!")
-
-                # FPS Unlocker
-                printWarnMessage("--- FPS Unlocker ---")
-                printMainMessage("Would you like to use an FPS Unlocker? (y/n)")
-                installFPSUnlocker = input("> ")
-                def getFPSCap():
-                    printWarnMessage("- FPS Cap -")
-                    printMainMessage("Enter the FPS cap to install on your client. (Leave blank for no cap)")
-                    cap = input("> ")
-                    if cap.isdigit(): return cap
-                    else: return None
-                if isYes(installFPSUnlocker) == True:
-                    # FPS Cap
-                    fpsCap = getFPSCap()
-
-                    # Roblox Vulkan Rendering
-                    printWarnMessage("- Roblox Vulkan Rendering -")
-                    printMainMessage("Would you like to use Vulkan Rendering? (It will remove the cap fully but may cause issues) (y/n)")
-                    useVulkan = input("> ")
-                    generated_json["FFlagTaskSchedulerLimitTargetFpsTo2402"] = "false"
-
-                    if fpsCap == None: generated_json["DFIntTaskSchedulerTargetFps"] = "9999"
-                    else: generated_json["DFIntTaskSchedulerTargetFps"] = fpsCap
-
-                    if isYes(useVulkan) == True: 
-                        generated_json["FFlagDebugGraphicsPreferVulkan"] = "true"
-                        if main_os == "Darwin": generated_json["FFlagDebugGraphicsDisableMetal"] =  "true"
-                    elif isNo(useVulkan) == True: 
-                        generated_json["FFlagDebugGraphicsPreferVulkan"] = "false"
-                        if main_os == "Darwin": generated_json["FFlagDebugGraphicsDisableMetal"] =  "false"
-                    elif isRequestClose(useVulkan) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                elif isRequestClose(installFPSUnlocker) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installFPSUnlocker) == True:
-                    generated_json["FFlagDebugGraphicsPreferVulkan"] = "false"
-                    generated_json["DFIntTaskSchedulerTargetFps"] = 60
-                    generated_json["FFlagDebugGraphicsDisableMetal"] = "false"
-
-                    # Roblox FPS Unlocker
-                    printWarnMessage("- Roblox FPS Unlocker -")
-                    printMainMessage("Would you like the Roblox FPS Unlocker in your settings? (This may not work depending on your Roblox client version.) (y/n)")
-                    robloxFPSUnlocker = input("> ")
-                    if isYes(robloxFPSUnlocker) == True:
-                        generated_json["FFlagGameBasicSettingsFramerateCap1"] = "true" # If roblox decides to change, I won't need to :)
-                        generated_json["FFlagGameBasicSettingsFramerateCap2"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap3"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap4"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap5"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap6"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap7"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap8"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap9"] = "true"
-                        generated_json["FFlagGameBasicSettingsFramerateCap10"] = "true" # If roblox decides to change, I won't need to :)
-                        generated_json["DFIntTaskSchedulerTargetFps"] = 0
-                    elif isRequestClose(robloxFPSUnlocker) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(robloxFPSUnlocker) == True:
-                        generated_json["FFlagGameBasicSettingsFramerateCap1"] = "false" # If roblox decides to change, I won't need to :)
-                        generated_json["FFlagGameBasicSettingsFramerateCap2"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap3"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap4"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap5"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap6"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap7"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap8"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap9"] = "false"
-                        generated_json["FFlagGameBasicSettingsFramerateCap10"] = "false" # If roblox decides to change, I won't need to :)
-                        generated_json["DFIntTaskSchedulerTargetFps"] = None
-
-                # Verified Badge
-                printWarnMessage("--- Verified Badge ---")
-                printMainMessage("Would you like to use a verified badge during Roblox Games? (y/n)")
-                installVerifiedBadge = input("> ")
-                if isYes(installVerifiedBadge) == True:
-                    if user_id: generated_json["FStringWhitelistVerifiedUserId"] = str(user_id)
-                elif isRequestClose(installVerifiedBadge) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installVerifiedBadge) == True: generated_json["FStringWhitelistVerifiedUserId"] = None
-
-                # Rename Charts to Discover
-                printWarnMessage("--- Replace Charts ---")
-                printMainMessage("Would you like to rename Charts back to Discover (may work)? (y/n)")
-                installRenameCharts = input("> ")
-                if isYes(installRenameCharts) == True: generated_json["FFlagLuaAppChartsPageRenameIXP"] = "false"
-                elif isRequestClose(installRenameCharts) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installRenameCharts) == True: generated_json["FFlagLuaAppChartsPageRenameIXP"] = "true"
-
-                # Enable Developer Tools
-                printWarnMessage("--- Enable Developer Tools ---")
-                printMainMessage("Would you like to enable Developer Tools inside of the Roblox App (when website frame is opened) (Ctrl+Shift+I)? (y/n)")
-                installEnableDeveloper = input("> ")
-                if isYes(installEnableDeveloper) == True: generated_json["FFlagDebugEnableNewWebView2DevTool"] = "true"
-                elif isRequestClose(installEnableDeveloper) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installEnableDeveloper) == True: generated_json["FFlagDebugEnableNewWebView2DevTool"] = "false"
-
-                # Display FPS
-                printWarnMessage("--- Display FPS ---")
-                printMainMessage("Would you like your client to display the FPS? (y/n)")
-                installFPSViewer = input("> ")
-                if isYes(installFPSViewer) == True: generated_json["FFlagDebugDisplayFPS"] = "true"
-                elif isRequestClose(installFPSViewer) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installFPSViewer) == True: generated_json["FFlagDebugDisplayFPS"] = "false"
-
-                # Disable Ads
-                printWarnMessage("--- Disable Ads ---")
-                printMainMessage("Would you like your client to disable ads? (y/n)")
-                installRemoveAds = input("> ")
-                if isYes(installRemoveAds) == True: generated_json["FFlagAdServiceEnabled"] = "false"
-                elif isRequestClose(installRemoveAds) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installRemoveAds) == True: generated_json["FFlagAdServiceEnabled"] = "true"
-
-                # Increase Max Assets Loading
-                printWarnMessage("--- Increase Max Assets Loading ---")
-                printMainMessage("Would you like to increase the limit on Max Assets loading from 100? (this will make loading into games faster depending on your computer) (y/n)")
-                printYellowMessage("WARNING! This can crash your Roblox session!")
-                installRemoveMaxAssets = input("> ")
-                if isYes(installRemoveMaxAssets) == True:
-                    printMainMessage("Enter the amount of assets you would like to load at the same time:")
-                    installRemoveMaxAssetsNum = input("> ")
-                    if installRemoveMaxAssetsNum.isdigit():
-                        generated_json["DFIntNumAssetsMaxToPreload"] = str(int(installRemoveMaxAssetsNum))
-                        generated_json["DFIntAssetPreloading"] = str(int(installRemoveMaxAssetsNum))
-                    else:
-                        printYellowMessage("Disabled limit due to invalid prompt.")
-                        generated_json["DFIntNumAssetsMaxToPreload"] = "100"
-                        generated_json["DFIntAssetPreloading"] = "100"
-                elif isRequestClose(installRemoveMaxAssets) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installRemoveMaxAssets) == True:
-                    generated_json["DFIntNumAssetsMaxToPreload"] = "100"
-                    generated_json["DFIntAssetPreloading"] = "100"
-
-                # Enable Genre System
-                printWarnMessage("--- Enable New Genre System Under Making ---")
-                printMainMessage("Would you like to enable the new genre system in beta? (y/n)")
-                installGenreSystem = input("> ")
-                if isYes(installGenreSystem) == True:
-                    generated_json["FFlagLuaAppGenreUnderConstruction"] = "false"
-                    generated_json["FFlagLuaAppGenreUnderConstructionDesktopFix"] = "false"
-                elif isRequestClose(installGenreSystem) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installGenreSystem) == True:
-                    generated_json["FFlagLuaAppGenreUnderConstruction"] = "true"
-                    generated_json["FFlagLuaAppGenreUnderConstructionDesktopFix"] = "true"
-
-                # Enable Freecam
-                printWarnMessage("--- Enable Freecam ---")
-                printMainMessage("Would you like to enable freecam on the Roblox client (only works if you're a Roblox Developer of a game or a Star Creator)? (y/n)")
-                installFreecam = input("> ")
-                if isYes(installFreecam) == True: generated_json["FFlagLoadFreecamModule"] = "true"
-                elif isRequestClose(installFreecam) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installFreecam) == True: generated_json["FFlagLoadFreecamModule"] = "false"
-
-                # Enable New Camera Controls
-                printWarnMessage("--- Enable New Camera Controls ---")
-                printMainMessage("Would you like to enable new camera controls? (y/n)")
-                installNewCamera = input("> ")
-                if isYes(installNewCamera) == True: generated_json["FFlagNewCameraControls"] = "true"
-                elif isRequestClose(installNewCamera) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installNewCamera) == True: generated_json["FFlagNewCameraControls"] = "false"
-
-                # Hide Internet Disconnect Message
-                printWarnMessage("--- Hide Internet Disconnect Message ---")
-                printMainMessage("Would you like to hide the Internet Disconnect message when you're kicked? (You will still be kicked, jsut the message will not show.) (y/n)")
-                installHideDisconnect = input("> ")
-                if isYes(installHideDisconnect) == True: generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "true"
-                elif isRequestClose(installHideDisconnect) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installHideDisconnect) == True: generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "false"
-
-                # Disable In-Game Purchases
-                printWarnMessage("--- Disable In-Game Purchases ---")
-                printMainMessage("Would you like to disable in-game purchases (game-passes, developer products, etc.)? (You will still be kicked, jsut the message will not show.) (y/n)")
-                installDisablePurchases = input("> ")
-                if isYes(installDisablePurchases) == True: generated_json["DFFlagOrder66"] = "true"
-                elif isRequestClose(installDisablePurchases) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installDisablePurchases) == True: generated_json["DFFlagOrder66"] = "false"
-
-                # Disable Voice Chat
-                printWarnMessage("--- Disable Voice Chat ---")
-                printMainMessage("Would you like to disable Voice Chat? (y/n)")
-                installDisableVoiceChat = input("> ")
-                if isYes(installDisableVoiceChat) == True: generated_json["DFFlagVoiceChat4"] = "false"
-                elif isRequestClose(installDisableVoiceChat) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installDisableVoiceChat) == True: generated_json["DFFlagVoiceChat4"] = "true"
-
-                # Disable In-Game Chat
-                printWarnMessage("--- Disable In-Game Chat ---")
-                printMainMessage("Would you like to disable In-Game Chat? (y/n)")
-                installDisableGameChat = input("> ")
-                if isYes(installDisableGameChat) == True: generated_json["FFlagDebugForceChatDisabled"] = "true"
-                elif isRequestClose(installDisableGameChat) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installDisableGameChat) == True: generated_json["FFlagDebugForceChatDisabled"] = "false"
-
-                # Disable Full Screen Title Bar
-                printWarnMessage("--- Disable Full Screen Title Bar ---")
-                printMainMessage("Would you like to disable the Title Bar when you go into full screen on the Roblox client? (y/n)")
-                installDisableFullScreenTitle = input("> ")
-                if isYes(installDisableFullScreenTitle) == True: generated_json["FIntFullscreenTitleBarTriggerDelayMillis"] = "3600000"
-                elif isRequestClose(installDisableFullScreenTitle) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installDisableFullScreenTitle) == True: generated_json["FIntFullscreenTitleBarTriggerDelayMillis"] = None
-
-                # Enable Red Text Font
-                printWarnMessage("--- Enable Red Text Font ---")
-                printMainMessage("Would you like to enable Red text instead of White text color in the lua app? (y/n)")
-                installRedText = input("> ")
-                if isYes(installRedText) == True: generated_json["FStringDebugHighlightSpecificFont"] = "rbxasset://fonts/families/BuilderSans.json"
-                elif isRequestClose(installRedText) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installRedText) == True: generated_json["FStringDebugHighlightSpecificFont"] = None
-
-                # Remove Automatically Translated
-                printWarnMessage("--- Remove Automatically Translated ---")
-                printMainMessage("Would you like to remove the chat automatically translated message in the chat? (y/n)")
-                installRemoveAutoTranslate = input("> ")
-                if isYes(installRemoveAutoTranslate) == True: generated_json["FFlagChatTranslationEnableSystemMessage"] = "false"
-                elif isRequestClose(installRemoveAutoTranslate) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installRemoveAutoTranslate) == True: generated_json["FFlagChatTranslationEnableSystemMessage"] = "true"
-
-                # Rendering Mode
-                got_modes = []
-                ui_options = {}
-                if main_os == "Darwin": got_modes.append("Metal (for MacOS)")
-                got_modes.append("Vulkan (may cause issues)")
-                got_modes.append("OpenGL")
-                got_modes.append("DirectX 10")
-                got_modes.append("DirectX 11")
-                got_modes = sorted(got_modes)
-                count = 1
-
-                generated_json["FFlagDebugGraphicsPreferMetal"] = None
-                generated_json["FFlagDebugGraphicsDisableDirect3D11"] = None
-                generated_json["FFlagDebugGraphicsPreferVulkan"] = None
-                generated_json["FFlagDebugGraphicsPreferOpenGL"] = None
-                generated_json["FFlagDebugGraphicsPreferD3D11FL10"] = None
-                generated_json["FFlagDebugGraphicsPreferD3D11"] = None
-                    
-                printWarnMessage("--- Rendering Mode ---")
-                printMainMessage("Select a rendering mode to force on the client:")
-                colors_class.print(ts("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)"), 215)
-                for i in got_modes:
-                    printMainMessage(f"[{str(count)}] {i}")
-                    ui_options[str(count)] = i
-                    count += 1
-                print("[*] None")
-                installRenderingMode = input("> ")
-                if ui_options.get(installRenderingMode):
-                    opt = ui_options[installRenderingMode]
-                    if opt == "Metal (for MacOS)": generated_json["FFlagDebugGraphicsPreferMetal"] = "true"
-                    elif opt == "Vulkan (may cause issues)":
-                        generated_json["FFlagDebugGraphicsDisableDirect3D11"] = "true"
-                        generated_json["FFlagDebugGraphicsPreferVulkan"] = "true"
-                    elif opt == "OpenGL":
-                        generated_json["FFlagDebugGraphicsDisableDirect3D11"] = "true"
-                        generated_json["FFlagDebugGraphicsPreferOpenGL"] = "true"
-                    elif opt == "DirectX 10": generated_json["FFlagDebugGraphicsPreferD3D11FL10"] = "true"
-                    elif opt == "DirectX 11": generated_json["FFlagDebugGraphicsPreferD3D11"] = "true"
-
-                # Lighting Mode
-                got_modes = []
-                ui_options = {}
-                got_modes.append("Voxel Lighting (Phase 1)")
-                got_modes.append("Shadowmap Lighting (Phase 2)")
-                got_modes.append("Future Lighting (Phase 3)")
-                got_modes.append("Unified Lighting")
-                got_modes = sorted(got_modes)
-                count = 1
-
-                generated_json["DFFlagDebugRenderForceTechnologyVoxel"] = None
-                generated_json["FFlagDebugForceFutureIsBrightPhase2"] = None
-                generated_json["FFlagDebugForceFutureIsBrightPhase3"] = None
-                generated_json["FFlagRenderUnifiedLighting10"] = None
-                generated_json["FFlagUnifiedLightingBetaFeature"] = None
-                    
-                printWarnMessage("--- Lighting Mode ---")
-                printMainMessage("Select a lighting mode to force on the client:")
-                colors_class.print("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
-                for i in got_modes:
-                    printMainMessage(f"[{str(count)}] {i}")
-                    ui_options[str(count)] = i
-                    count += 1
-                print("[*] None")
-                installLightingMode = input("> ")
-                if ui_options.get(installLightingMode):
-                    opt = ui_options[installLightingMode]
-                    if opt == "Voxel Lighting (Phase 1)": generated_json["DFFlagDebugRenderForceTechnologyVoxel"] = "true"
-                    elif opt == "Shadowmap Lighting (Phase 2)": generated_json["FFlagDebugForceFutureIsBrightPhase2"] = "true"
-                    elif opt == "Future Lighting (Phase 3)": generated_json["FFlagDebugForceFutureIsBrightPhase3"] = "true"
-                    elif opt == "Unified Lighting":
-                        generated_json["FFlagRenderUnifiedLighting10"] = "true"
-                        generated_json["FFlagUnifiedLightingBetaFeature"] = "true"
-
-                # Texture Quality
-                got_modes = []
-                ui_options = {}
-                got_modes.append("Level 1 (Low Quality)")
-                got_modes.append("Level 2 (Medium Quality)")
-                got_modes.append("Level 3 (Highest Quality)")
-                got_modes = sorted(got_modes)
-                count = 1
-
-                generated_json["DFFlagTextureQualityOverrideEnabled"] = None
-                generated_json["DFIntTextureQualityOverride"] = None
-                    
-                printWarnMessage("--- Texture Quality ---")
-                printMainMessage("Select a texture quality number to put on the client:")
-                for i in got_modes:
-                    printMainMessage(f"[{str(count)}] {i}")
-                    ui_options[str(count)] = i
-                    count += 1
-                print("[*] None")
-                installTextureQuality = input("> ")
-                if ui_options.get(installTextureQuality):
-                    opt = ui_options[installTextureQuality]
-                    if opt == "Level 1 (Low Quality)":
-                        generated_json["DFFlagTextureQualityOverrideEnabled"] = "true"
-                        generated_json["DFIntTextureQualityOverride"] = "1"
-                    elif opt == "Level 2 (Medium Quality)":
-                        generated_json["DFFlagTextureQualityOverrideEnabled"] = "true"
-                        generated_json["DFIntTextureQualityOverride"] = "2"
-                    elif opt == "Level 3 (Highest Quality)":
-                        generated_json["DFFlagTextureQualityOverrideEnabled"] = "true"
-                        generated_json["DFIntTextureQualityOverride"] = "3"
-
-                # Disable Highlights
-                printWarnMessage("--- Disable Highlights ---")
-                printMainMessage("Would you like to disable Highlight rendering on the client? (y/n)")
-                colors_class.print("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
-                installDisableHighLight = input("> ")
-                if isYes(installDisableHighLight) == True: generated_json["DFFlagRenderHighlightManagerPrepare"] = "true"
-                elif isRequestClose(installDisableHighLight) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installDisableHighLight) == True: generated_json["DFFlagRenderHighlightManagerPrepare"] = "false"
-
-                # Disable VC Beta Badge
-                printWarnMessage("--- Disable VC Beta Badge ---")
-                printMainMessage("Would you like to disable the VC beta badge on the client? (y/n)")
-                colors_class.print("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
-                installVCBadge = input("> ")
-                if isYes(installVCBadge) == True: 
-                    generated_json["FFlagVoiceBetaBadge"] = "false"
-                    generated_json["FFlagTopBarUseNewBadge"] = "false"
-                    generated_json["FFlagEnableBetaBadgeLearnMore"] = "false"
-                    generated_json["FFlagBetaBadgeLearnMoreLinkFormview"] = "false"
-                    generated_json["FFlagControlBetaBadgeWithGuac"] = "false"
-                elif isRequestClose(installVCBadge) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installVCBadge) == True: 
-                    generated_json["FFlagVoiceBetaBadge"] = "true"
-                    generated_json["FFlagTopBarUseNewBadge"] = "true"
-                    generated_json["FFlagEnableBetaBadgeLearnMore"] = "true"
-                    generated_json["FFlagBetaBadgeLearnMoreLinkFormview"] = "true"
-                    generated_json["FFlagControlBetaBadgeWithGuac"] = "true"
-
-                # Fix Stutter Animations
-                printWarnMessage("--- Stutter Animations Fix ---")
-                printMainMessage("Would you like to install the stutter animations fix? (y/n)")
-                colors_class.print("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
-                installStutterAnimation = input("> ")
-                if isYes(installStutterAnimation) == True:  generated_json["DFIntTimestepArbiterThresholdCFLThou"] = "300"
-                elif isRequestClose(installStutterAnimation) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installStutterAnimation) == True: generated_json["DFIntTimestepArbiterThresholdCFLThou"] = None
-
-                # Fix Stutter Animations
-                printWarnMessage("--- Disable Wi-Fi Disconnect ---")
-                printMainMessage("Would you like to disable disconnecting from servers when wifi is changed on the client? (y/n)")
-                colors_class.print("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
-                installWifiConnect = input("> ")
-                if isYes(installWifiConnect) == True:  generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "true"
-                elif isRequestClose(installWifiConnect) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installWifiConnect) == True: generated_json["DFFlagDebugDisableTimeoutDisconnect"] = "false"
-
-                # Rename Connections to Friends
-                printWarnMessage("--- Rename Connections to Friends ---")
-                printMainMessage("Would you like to enable renaming Connections back to Friends on the client? (y/n)")
-                installConnectionsRename = input("> ")
-                if isYes(installConnectionsRename) == True: 
-                    generated_json.update({
-                        "FFlagLuaAppRenameFriendsToConnectionsEdp": "false",
-                        "FFlagRenameFriendsToConnections": "false",
-                        "FFlagRenameFriendsToConnectionsAppChat2": "false",
-                        "FFlagRenameFriendsToConnectionsCoreUI": "false",
-                        "FFlagRenameFriendsToConnectionsFriendsMenu": "false",
-                        "FFlagRenameFriendsToConnectionsFriendsPage": "false",
-                        "FFlagRenameFriendsToConnectionsPartyLobby": "false",
-                        "FFlagRenameFriendsToConnectionsProfile": "false",
-                        "FFlagRenameFriendsToConnectionsWebviewHeading": "false"
-                    })
-                elif isRequestClose(installConnectionsRename) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installConnectionsRename) == True: 
-                    generated_json.update({
-                        "FFlagLuaAppRenameFriendsToConnectionsEdp": "true",
-                        "FFlagRenameFriendsToConnections": "true",
-                        "FFlagRenameFriendsToConnectionsAppChat2": "true",
-                        "FFlagRenameFriendsToConnectionsCoreUI": "true",
-                        "FFlagRenameFriendsToConnectionsFriendsMenu": "true",
-                        "FFlagRenameFriendsToConnectionsFriendsPage": "true",
-                        "FFlagRenameFriendsToConnectionsPartyLobby": "true",
-                        "FFlagRenameFriendsToConnectionsProfile": "true",
-                        "FFlagRenameFriendsToConnectionsWebviewHeading": "true"
-                    })
-
-                # Increase FPS #1
-                printWarnMessage("--- Increase FPS #1 ---")
-                printMainMessage("Would you like to enable increasing FPS using pack 1? (y/n)")
-                colors_class.print("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
-                installIncreaseFPS1 = input("> ")
-                if isYes(installIncreaseFPS1) == True:  
-                    generated_json["FFlagDebugDisableTelemetryEphemeralCounter"] = "true"
-                    generated_json["FFlagDebugDisableTelemetryEphemeralStat"] = "true"
-                    generated_json["FFlagDebugDisableTelemetryEventIngest"] = "true"
-                    generated_json["FFlagDebugDisableTelemetryPoint"] = "true"
-                    generated_json["FFlagDebugDisableTelemetryV2Counter"] = "true"
-                    generated_json["FFlagDebugDisableTelemetryV2Event"] = "true"
-                    generated_json["FFlagDebugDisableTelemetryV2Stat"] = "true"
-                elif isRequestClose(installIncreaseFPS1) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installIncreaseFPS1) == True:
-                    generated_json["FFlagDebugDisableTelemetryEphemeralCounter"] = "false"
-                    generated_json["FFlagDebugDisableTelemetryEphemeralStat"] = "false"
-                    generated_json["FFlagDebugDisableTelemetryEventIngest"] = "false"
-                    generated_json["FFlagDebugDisableTelemetryPoint"] = "false"
-                    generated_json["FFlagDebugDisableTelemetryV2Counter"] = "false"
-                    generated_json["FFlagDebugDisableTelemetryV2Event"] = "false"
-                    generated_json["FFlagDebugDisableTelemetryV2Stat"] = "false"
-
-                # Increase FPS #2
-                printWarnMessage("--- Increase FPS #2 ---")
-                printMainMessage("Would you like to enable increasing FPS using pack 2 (comfort mode)? (y/n)")
-                colors_class.print("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
-                installIncreaseFPS2 = input("> ")
-                if isYes(installIncreaseFPS2) == True:  
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistance"] = 250
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL12"] = 500
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL23"] = 750
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL34"] = 1000
-                    generated_json["DFIntTextureQualityOverride"] = 1
-                    generated_json["FFlagDisablePostFx"] = "true"
-                elif isRequestClose(installIncreaseFPS2) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installIncreaseFPS2) == True:
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistance"] = None
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL12"] = None
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL23"] = None
-                    generated_json["DFIntCSGLevelOfDetailSwitchingDistanceL34"] = None
-                    generated_json["DFIntTextureQualityOverride"] = None
-                    generated_json["FFlagDisablePostFx"] = None
-
-                # Reduce Ping
-                printWarnMessage("--- Reduce Ping ---")
-                printMainMessage("Would you like to enable reducing ping flags? (y/n)")
-                colors_class.print("This FFlag was from the Dantez GitHub! (https://github.com/Dantezz025/Roblox-Fast-Flags)", 34)
-                installReducePing = input("> ")
-                if isYes(installReducePing) == True:  
-                    generated_json.update({
-                        "DFIntConnectionMTUSize": 900,
-                        "FIntRakNetResendBufferArrayLength": "128",
-                        "FFlagOptimizeNetwork": "True",
-                        "FFlagOptimizeNetworkRouting": "True",
-                        "FFlagOptimizeNetworkTransport": "True",
-                        "FFlagOptimizeServerTickRate": "True",
-                        "DFIntServerPhysicsUpdateRate": "60",
-                        "DFIntServerTickRate": "60",
-                        "DFIntRakNetResendRttMultiple": "1",
-                        "DFIntRaknetBandwidthPingSendEveryXSeconds": "1",
-                        "DFIntOptimizePingThreshold": "50",
-                        "DFIntPlayerNetworkUpdateQueueSize": "20",
-                        "DFIntPlayerNetworkUpdateRate": "60",
-                        "DFIntNetworkPrediction": "120",
-                        "DFIntNetworkLatencyTolerance": "1",
-                        "DFIntMinimalNetworkPrediction": "0.1"
-                    })
-                elif isRequestClose(installReducePing) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installReducePing) == True:
-                    generated_json.update({
-                        "DFIntConnectionMTUSize": None,
-                        "FIntRakNetResendBufferArrayLength": None,
-                        "FFlagOptimizeNetwork": None,
-                        "FFlagOptimizeNetworkRouting": None,
-                        "FFlagOptimizeNetworkTransport": None,
-                        "FFlagOptimizeServerTickRate": None,
-                        "DFIntServerPhysicsUpdateRate": None,
-                        "DFIntServerTickRate": None,
-                        "DFIntRakNetResendRttMultiple": None,
-                        "DFIntRaknetBandwidthPingSendEveryXSeconds": None,
-                        "DFIntOptimizePingThreshold": None,
-                        "DFIntPlayerNetworkUpdateQueueSize": None,
-                        "DFIntPlayerNetworkUpdateRate": None,
-                        "DFIntNetworkPrediction": None,
-                        "DFIntNetworkLatencyTolerance": None,
-                        "DFIntMinimalNetworkPrediction": None
-                    })
-
-                # Limit Videos Playing
-                printWarnMessage("--- Limit Videos Playing ---")
-                printMainMessage("Would you like to set a number of Videos that can be played in-game on the client? (y/n)")
-                colors_class.print("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
-                installLimitVideos = input("> ")
-                if isYes(installLimitVideos) == True:
-                    printMainMessage("Input the number of videos you would like to limit:")
-                    installLimitVideosNum = input("> ")
-                    if installLimitVideosNum.isdigit(): generated_json["DFIntVideoMaxNumberOfVideosPlaying"] = str(int(installLimitVideosNum))
-                    else:
-                        printYellowMessage("Disabled limit due to invalid prompt.")
-                        generated_json["DFIntVideoMaxNumberOfVideosPlaying"] = None
-                elif isRequestClose(installLimitVideos) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installLimitVideos) == True: generated_json["DFIntVideoMaxNumberOfVideosPlaying"] = None
-
-                # Limit Animations Playing
-                printWarnMessage("--- Limit Animations Playing ---")
-                printMainMessage("Would you like to set a number of Animations that can be played in-game on the client? (y/n)")
-                installLimitAnimations = input("> ")
-                if isYes(installLimitAnimations) == True:
-                    printMainMessage("Input the number of animations you would like to limit:")
-                    installLimitAnimationsNum = input("> ")
-                    if installLimitAnimationsNum.isdigit(): generated_json["DFIntMaxActiveAnimationTracks"] = str(int(installLimitAnimationsNum))
-                    else:
-                        printYellowMessage("Disabled limit due to invalid prompt.")
-                        generated_json["DFIntMaxActiveAnimationTracks"] = None
-                elif isRequestClose(installLimitAnimations) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installLimitAnimations) == True: generated_json["DFIntMaxActiveAnimationTracks"] = None
-
-                # Disable Foundation Mode
-                printWarnMessage("--- Disable Foundation Mode ---")
-                printMainMessage("Would you like to disable Foundation mode on your client? (This is the new layout Roblox added) (y/n)")
-                installDisableFoundationMode = input("> ")
-                if isYes(installDisableFoundationMode) == True:
-                    generated_json["FFlagLuaAppUseUIBloxColorPalettes1"] = "true"
-                    generated_json["FFlagUIBloxUseNewThemeColorPalettes"] = "true"
-                    generated_json["FFlagLuaAppEnableFoundationColors7"] = "false"
-                elif isRequestClose(installDisableFoundationMode) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installDisableFoundationMode) == True:
-                    generated_json["FFlagLuaAppUseUIBloxColorPalettes1"] = "false"
-                    generated_json["FFlagUIBloxUseNewThemeColorPalettes"] = "false"
-                    generated_json["FFlagLuaAppEnableFoundationColors7"] = "true"
-
-                # Custom Disconnect Message
-                printWarnMessage("--- Custom Disconnect Message ---")
-                printMainMessage("Would you like to use your own disconnect message? (reconnect button will disappear) (y/n)")
-                installCustomDisconnect = input("> ")
-                if isYes(installCustomDisconnect) == True:
-                    generated_json["FFlagReconnectDisabled"] = "true"
-                    printMainMessage("Enter the Disconnect Message below:")
-                    generated_json["FStringReconnectDisabledReason"] = input("> ")
-                elif isRequestClose(installCustomDisconnect) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installCustomDisconnect) == True:
-                    generated_json["FFlagReconnectDisabled"] = "false"
-                    generated_json["FStringReconnectDisabledReason"] = None
-
-                # Ability to Hide UI
-                printWarnMessage("--- Hide UI ---")
-                printMainMessage("Would you like to enable the ability to hide GUIs? (y/n)")
-                installHideUI = input("> ")
-                if isYes(installHideUI) == True:
-                    printMainMessage("Enter a Group ID that you're currently in so this flag can work:")
-                    generated_json["DFIntCanHideGuiGroupId"] = input("> ")
-                    if main_os == "Windows":
-                        printMainMessage("Combinations for hiding:")
-                        printMainMessage("Ctrl+Shift+B = Toggles BillboardGuis and SurfaceGuis")
-                        printMainMessage("Ctrl+Shift+C = Toggles PlayerGui")
-                        printMainMessage("Ctrl+Shift+G = Toggles CoreGui")
-                        printMainMessage("Ctrl+Shift+N = Toggles GUIs that appear above players")
-                    elif main_os == "Darwin":
-                        printMainMessage("Combinations for hiding:")
-                        printMainMessage("Command+Shift+B = Toggles BillboardGuis and SurfaceGuis")
-                        printMainMessage("Command+Shift+C = Toggles PlayerGui")
-                        printMainMessage("Command+Shift+G = Toggles CoreGui")
-                        printMainMessage("Command+Shift+N = Toggles GUIs that appear above players")
-                    else:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                elif isRequestClose(installHideUI) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installHideUI) == True: generated_json["DFIntCanHideGuiGroupId"] = None
-
-                # Quick Connect
-                printWarnMessage("--- Quick Connect ---")
-                printMainMessage("Would you like to install Quick Connect on your client? (y/n)")
-                printErrorMessage("WARNING! This can be buggy and may cause issues on your Roblox experience!!!")
-                installQuickConnect = input("> ")
-                if isYes(installQuickConnect) == True: generated_json["FFlagEnableQuickGameLaunch"] = "true"
-                elif isRequestClose(installQuickConnect) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installQuickConnect) == True: generated_json["FFlagEnableQuickGameLaunch"] = "false"
-
-                # Pre-Rendering
-                printWarnMessage("--- Pre-Rendering ---")
-                printMainMessage("Would you like to enable Pre-Rendering on the client? (y/n)")
-                printYellowMessage("This may conclude a 25% Performance Boost but may cause compatibility issues in games.")
-                colors_class.print("This FFlag was from the LatteFlags GitHub! (https://github.com/espresso-soft/latteflags)", 215)
-                installPreRendering = input("> ")
-                if isYes(installPreRendering) == True: generated_json["FFlagMovePrerender"] = "true"
-                elif isRequestClose(installPreRendering) == True:
-                    printMainMessage("Exiting garden..")
-                    return menu()
-                elif isNo(installPreRendering) == True: generated_json["FFlagMovePrerender"] = "false"
-
-                # Studio Flags
-                if is_studio == True: 
-                    printMainMessage("Alright! After that, we can now start with studio specific flags!")
-                    # Default to Select Tool
-                    printWarnMessage("--- Default to Select Tool ---")
-                    printMainMessage("Would you like to enable defaulting to the Select tool when in a place? (y/n)")
-                    installSelectTool = input("> ")
-                    if isYes(installSelectTool) == True: generated_json["FFlagDefaultToSelectTool"] = True
-                    elif isRequestClose(installSelectTool) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(installSelectTool) == True: generated_json["FFlagDefaultToSelectTool"] = False
-                    
-                    # Enable Materials Generator
-                    printWarnMessage("--- Enable Materials Generator ---")
-                    printMainMessage("Would you like to enable materials generator? (y/n)")
-                    installMaterialsGen = input("> ")
-                    if isYes(installMaterialsGen) == True: generated_json["FFlagEnableMaterialGenerator"] = True
-                    elif isRequestClose(installMaterialsGen) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(installMaterialsGen) == True: generated_json["FFlagEnableMaterialGenerator"] = False
-
-                    # Enable Ragdoll Death Animation
-                    printWarnMessage("--- Enable Ragdoll Death Animation ---")
-                    printMainMessage("Would you like to enable the ragdoll death animation? (y/n)")
-                    installRagdoll = input("> ")
-                    if isYes(installRagdoll) == True: generated_json["DFStringDefaultAvatarDeathType"] = "Ragdoll"
-                    elif isRequestClose(installRagdoll) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(installRagdoll) == True: generated_json["DFStringDefaultAvatarDeathType"] = None
-
-                    # Enable Assistant Code Generation
-                    printWarnMessage("--- Enable Assistant Code Generation ---")
-                    printMainMessage("Would you like to allow the assistant to generate code? (y/n)")
-                    installAssistantCode = input("> ")
-                    if isYes(installAssistantCode) == True: generated_json["FFlagLuauCodegen"] = True
-                    elif isRequestClose(installAssistantCode) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(installAssistantCode) == True: generated_json["FFlagLuauCodegen"] = False
-                    
-                    # Enable Multi Select
-                    printWarnMessage("--- Enable Multi Select ---")
-                    printMainMessage("Would you like to enable multi selecting? (y/n)")
-                    installMultiSelect = input("> ")
-                    if isYes(installMultiSelect) == True: generated_json["FFlagMultiSelect"] = True
-                    elif isRequestClose(installMultiSelect) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(installMultiSelect) == True: generated_json["FFlagMultiSelect"] = False
-
-                    # Enable Old Explorer
-                    printWarnMessage("--- Enable Old Explorer ---")
-                    printMainMessage("Would you like to enable the Old Explorer and disable the new explorer? (y/n)")
-                    installOldExplorer = input("> ")
-                    if isYes(installOldExplorer) == True: 
-                        generated_json["FFlagKillOldExplorer1"] = False
-                        generated_json["FFlagKillOldExplorer2"] = False
-                        generated_json["FFlagKillOldExplorer3"] = False
-                        generated_json["FFlagKillOldExplorer4"] = False
-                        generated_json["FFlagKillOldExplorer5"] = False
-                        generated_json["FFlagKillOldExplorer6"] = False
-                        generated_json["FFlagKillOldExplorer7"] = False
-                        generated_json["FFlagKillOldExplorer8"] = False
-                        generated_json["FFlagKillOldExplorer9"] = False
-                        generated_json["FFlagKillOldExplorer10"] = False
-                        generated_json["FFlagKillOldExplorer11"] = False
-                    elif isRequestClose(installOldExplorer) == True:
-                        printMainMessage("Exiting garden..")
-                        return menu()
-                    elif isNo(installOldExplorer) == True: 
-                        generated_json["FFlagKillOldExplorer1"] = True
-                        generated_json["FFlagKillOldExplorer2"] = True
-                        generated_json["FFlagKillOldExplorer3"] = True
-                        generated_json["FFlagKillOldExplorer4"] = True
-                        generated_json["FFlagKillOldExplorer5"] = True
-                        generated_json["FFlagKillOldExplorer6"] = True
-                        generated_json["FFlagKillOldExplorer7"] = True
-                        generated_json["FFlagKillOldExplorer8"] = True
-                        generated_json["FFlagKillOldExplorer9"] = True
-                        generated_json["FFlagKillOldExplorer10"] = True
-                        generated_json["FFlagKillOldExplorer11"] = True
-            elif result.get("index") == 4: toggled_viewing_unallowed = not toggled_viewing_unallowed
-            elif result.get("index") == 5:
-                # Clear Fast Flags
+            elif ind == 3:
+                flag_garden = FlagGarden(is_studio=is_studio, menu_function=menu, user_id=user_id)
+                flag_garden.menu(generated_json, allowed_flags)
+            elif ind == 4: toggled_viewing_unallowed = not toggled_viewing_unallowed
+            elif ind == 5:
                 printWarnMessage("--- Clear Fast Flags ---")
                 printMainMessage("Are you sure you want to want to clear your fast flag configuration? (y/n)")
                 printMainMessage("Data can be recovered if chose not to save.")
-                resetConfirm = input("> ")
-                if isYes(resetConfirm) == True:
+                if isYes(input("> ")):
                     generated_json = {}
                     printMainMessage("Fast Flag Configuration has been cleared!")
-            elif result.get("index") == 6:
-                # Exit without Saving
+            elif ind == 6:
                 printWarnMessage("--- Exit without saving ---")
                 printMainMessage("Are you sure you want to want to exit Fast Flags Installer without saving? (y/n)")
                 printMainMessage("Data cannot be recovered after this.")
-                confirmExit = input("> ")
-                if isYes(confirmExit) == True: return
+                if isYes(input("> ")): return
             else: return handle_saving()
-            menu()
-        else: return handle_saving()
-
-    # Start Menu System
     menu()
 if __name__ == "__main__": main()

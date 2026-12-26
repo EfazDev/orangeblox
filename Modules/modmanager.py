@@ -1,7 +1,7 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0l
+# v2.6.0m
 # 
 
 import Modules.config as cf
@@ -267,33 +267,38 @@ def specialMods():
     elif isNo(c) == True:
         cf.main_config["EFlagEnableChangePlayerSound"] = False
         printDebugMessage("User selected: False")
-    saveSettings()
 def syncMods():
     printMainMessage("Syncing mods..")
     sync_folder_names = ["AvatarEditorMaps", "Cursors", "PlayerSounds", "RobloxBrand", "RobloxStudioBrand", "Mods"]
     for sync_folder_name in sync_folder_names:
-        targeted_sync_location = os.path.join(cf.main_config.get("EFlagOrangeBloxSyncDir"), "Mods", sync_folder_name)
+        sync_dir = cf.main_config.get("EFlagOrangeBloxSyncDir")
+        if not sync_dir: continue
+        targeted_sync_location = os.path.join(sync_dir, "Mods", sync_folder_name)
+        dest_sync_location = os.path.join(cf.mods_folder, sync_folder_name)
+        if os.path.abspath(targeted_sync_location) == os.path.abspath(dest_sync_location): continue
         if os.path.exists(targeted_sync_location) and os.path.isdir(targeted_sync_location):
-            for i in os.listdir(targeted_sync_location):
-                syncing_mod_path = os.path.join(targeted_sync_location, i)
-                if os.path.isdir(syncing_mod_path):
-                    installed_mod_path = os.path.join(cf.mods_folder, sync_folder_name, i)
-                    if os.path.exists(installed_mod_path): 
-                        for e in os.listdir(installed_mod_path):
-                            if e != f"Configuration_{cf.user_folder_name}" and e != "__pycache__": 
-                                if os.path.isdir(os.path.join(installed_mod_path, e)): shutil.rmtree(os.path.join(installed_mod_path, e), ignore_errors=True)
-                                else: os.remove(os.path.join(installed_mod_path, e))
-                    def ignore_files_func(dir, files): 
-                        config_files = [fi for fi in os.listdir(dir) if fi.startswith("Configuration_")]
-                        return set(["__pycache__"] + config_files)
-                    cf.pip_class.copyTreeWithMetadata(syncing_mod_path, installed_mod_path, dirs_exist_ok=True, ignore=ignore_files_func)
+            with os.scandir(targeted_sync_location) as entries:
+                for entry in entries:
+                    if entry.is_dir():
+                        syncing_mod_path = entry.path
+                        installed_mod_path = os.path.join(dest_sync_location, entry.name)
+                        if os.path.abspath(syncing_mod_path) == os.path.abspath(installed_mod_path): continue
+                        if os.path.exists(installed_mod_path): 
+                            for e in os.listdir(installed_mod_path):
+                                if e != f"Configuration_{cf.user_folder_name}" and e != "__pycache__": 
+                                    if os.path.isdir(os.path.join(installed_mod_path, e)): shutil.rmtree(os.path.join(installed_mod_path, e), ignore_errors=True)
+                                    else: os.remove(os.path.join(installed_mod_path, e))
+                        def ignore_files_func(dir, files): 
+                            config_files = [fi for fi in os.listdir(dir) if fi.startswith("Configuration_")]
+                            return set(["__pycache__"] + config_files)
+                        cf.pip_class.copyTreeWithMetadata(syncing_mod_path, installed_mod_path, dirs_exist_ok=True, ignore=ignore_files_func)
             printDebugMessage(f"Successfully synced mod type: {sync_folder_name}")
         else: printDebugMessage(f"There was an issue trying to copy files for mod type: {sync_folder_name}")
     printSuccessMessage("Successfully synced all mods from installation folder!")
 def openModsFolder():
     printMainMessage("Opening Mods Folder..")
     if cf.main_os == "Darwin": re = subprocess.run([cf.pip_class.getPathFile("/usr/bin/open"), os.path.join(cf.mods_folder)])
-    else: re = subprocess.run(f"start {os.path.join(cf.mods_folder)}", shell=True)
+    elif cf.main_os == "Windows": re = subprocess.run(f"start {os.path.join(cf.mods_folder)}", shell=True)
     if re.returncode == 0: printSuccessMessage("Successfully opened Mods folder!")
     else: printErrorMessage("Unable to open Mods folder!")
 def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
@@ -314,7 +319,7 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                 if v.get("name") == i: final_name = f"{i}"
                 elif isinstance(v.get("name"), str): final_name = f"{v.get('name')} [{i}]"
                 else: final_name = f"{i}"
-                if v["mod_script_supports"] <= cf.current_version["version"] and v["mod_script_end_support"] > cf.current_version["version"] and v["mod_script_supports_operating_system"] == True: mod_script_generated_ui_options.append({"index": 1, "message": f"[{final_mod_enabled}] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": i})
+                if v["mod_script_supports"] <= cf.current_version["version"] and v["mod_script_end_support"] > cf.current_version["version"] and v["mod_script_supports_operating_system"] == True and cf.pip_class.pythonSupported(*map(cf.pip_class._to_int, v["python_version"].split(".")[:3])): mod_script_generated_ui_options.append({"index": 1, "message": f"[{final_mod_enabled}] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": i})
                 else: mod_script_generated_ui_options.append({"index": 2, "message": f"[🔒] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": i})
         mod_script_generated_ui_options.append({"index": 1000000, "message": ts(f"Disable Mod Scripts")})
         mod_script_generated_ui_options.append({"index": 1000001, "message": ts("Reset All Mod Script Configurations")})
@@ -335,7 +340,7 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                 if v.get("name") == reverify_mod_script: final_name = f"{reverify_mod_script}"
                 elif isinstance(v.get("name"), str): final_name = f"{v.get('name')} [{reverify_mod_script}]"
                 else: final_name = f"{reverify_mod_script}"
-                if v["mod_script_supports"] <= cf.current_version["version"] and v["mod_script_end_support"] > cf.current_version["version"] and v["mod_script_supports_operating_system"] == True and v["python_version"] <= cf.pip_class.getCurrentPythonVersion(): mod_script_generated_ui_options.append({"index": 1, "message": f"[{final_mod_enabled}] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": reverify_mod_script})
+                if v["mod_script_supports"] <= cf.current_version["version"] and v["mod_script_end_support"] > cf.current_version["version"] and v["mod_script_supports_operating_system"] == True and cf.pip_class.pythonSupported(*map(cf.pip_class._to_int, v["python_version"].split(".")[:3])): mod_script_generated_ui_options.append({"index": 1, "message": f"[{final_mod_enabled}] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": reverify_mod_script})
                 else: mod_script_generated_ui_options.append({"index": 2, "message": f"[🔒] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": reverify_mod_script})
         mod_script_generated_ui_options = sorted(mod_script_generated_ui_options, key=lambda x: x["index"])
     if len(mod_script_generated_ui_options) < 1:
@@ -373,7 +378,7 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                         if v.get("name") == i: final_name = f"{i}"
                         elif isinstance(v.get("name"), str): final_name = f"{v.get('name')} [{i}]"
                         else: final_name = f"{i}"
-                        if v["mod_script_supports"] <= cf.current_version["version"] and v["mod_script_end_support"] > cf.current_version["version"] and v["mod_script_supports_operating_system"] == True and v["python_version"] <= cf.pip_class.getCurrentPythonVersion(): mod_script_generated_ui_options2.append({"index": 1, "message": f"[{final_mod_enabled}] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": i})
+                        if v["mod_script_supports"] <= cf.current_version["version"] and v["mod_script_end_support"] > cf.current_version["version"] and v["mod_script_supports_operating_system"] == True and cf.pip_class.pythonSupported(*map(cf.pip_class._to_int, v["python_version"].split(".")[:3])): mod_script_generated_ui_options2.append({"index": 1, "message": f"[{final_mod_enabled}] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": i})
                         else: mod_script_generated_ui_options2.append({"index": 2, "message": f"[🔒] {final_name} [v{final_vers}]", "final_name": final_name, "mod_info": v, "mod_id": i})
                 printMainMessage("Select the mod script you want to reset!")
                 mod_script_generated_ui_options2 = sorted(mod_script_generated_ui_options2, key=lambda x: x["index"])
@@ -392,9 +397,12 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                     else: printErrorMessage("Canceled Clearing Operation.")
             elif sel_mod_script["index"] == 2:
                 if sel_mod_script["mod_info"]["mod_script_supports"] > cf.current_version["version"]: printErrorMessage(f"This mod script is unsupported! Please update to {obName0()} v{sel_mod_script['mod_info']['mod_script_supports']} in order to use!")
+                elif not cf.pip_class.pythonSupported(*map(cf.pip_class._to_int, sel_mod_script["mod_info"]["python_version"].split(".")[:3])): printErrorMessage(f"This mod script requires a newer version of Python! Please update to Python {sel_mod_script['mod_info']['python_version']} in order to use!")
+                elif sel_mod_script["mod_info"]["mod_script_supports_operating_system"] == False:
+                    printErrorMessage(f"This mod script is not supported on {cf.main_os}!")
                 else:
                     printErrorMessage(f"This mod script has reached their end support! Creator Note:")
-                    printErrorMessage(v['mod_info']["mod_script_end_support_reasoning"])
+                    printErrorMessage(sel_mod_script['mod_info'].get("mod_script_end_support_reasoning", ""))
             elif sel_mod_script["index"] == 1:
                 set_mod_script = sel_mod_script["mod_id"]
                 if sel_mod_script["mod_info"].get("mod_script") == True and os.path.exists(os.path.join(cf.mods_folder, "Mods", set_mod_script, "ModScript.py")) and cf.main_config.get("EFlagAllowActivityTracking") != False:
@@ -416,7 +424,7 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                         extreme_included = False
                         for i in sorted_perms_2:
                             if i.get("level") == 4:
-                                print(cf.colors_class.wrap(f"- {i.get('message')}", 201))
+                                print(cf.terminal.wrap_ansi(f"- {i.get('message')}", 201))
                                 extreme_included = True
                             elif i.get("level") == 3: printErrorMessage(f"- {i.get('message')}")
                             elif i.get("level") == 2: printWarnMessage(f"- {i.get('message')}")
@@ -424,8 +432,8 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                             else: printMainMessage(f"- {i.get('message')}")
                         if len(python_modules) > 0: printYellowMessage(f"- Install and Use Python Modules: {', '.join(python_modules)}")
                         printYellowMessage("Please check the scripts, permissions above and developer of this mod before using!")
-                        printMainMessage(f"Color Key: {cf.colors_class.wrap(ts('[Extreme]'), 201)} {cf.colors_class.wrap(ts('[Dangerous]'), 196)} {cf.colors_class.wrap(ts('[Caution]'), 202)} {cf.colors_class.wrap(ts('[Warning]'), 226)} {cf.colors_class.wrap(ts('[Normal]'), 255)}")
-                        PyKits.TimerBar(5, "Are you sure you want to use this mod script? (y/n)", False).start()
+                        printMainMessage(f"Color Key: {cf.terminal.wrap_ansi(ts('[Extreme]'), 201)} {cf.terminal.wrap_ansi(ts('[Dangerous]'), 196)} {cf.terminal.wrap_ansi(ts('[Caution]'), 202)} {cf.terminal.wrap_ansi(ts('[Warning]'), 226)} {cf.terminal.wrap_ansi(ts('[Normal]'), 255)}")
+                        PyKits.TimerBar(cf.terminal, 5, "Are you sure you want to use this mod script? (y/n)", False).start()
                         a = input("> ")
                         if isYes(a) == True:
                             con = True
@@ -433,8 +441,8 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                                 con = False
                                 printYellowMessage("THIS SCRIPT WILL BE GRANTED THE EXTREME LEVEL PERMISSIONS LISTED! ARE YOU SURE?")
                                 for i in sorted_perms_2:
-                                    if i.get("level") == 4: print(cf.colors_class.wrap(f"- {i.get('message')}", 201))
-                                PyKits.TimerBar(5, "ARE YOU SURE? (y/n)", False).start()
+                                    if i.get("level") == 4: print(cf.terminal.wrap_ansi(f"- {i.get('message')}", 201))
+                                PyKits.TimerBar(cf.terminal, 5, "ARE YOU SURE? (y/n)", False).start()
                                 a = input("> ")
                                 if isYes(a) == True: con = True
                             if con == True:
@@ -459,13 +467,10 @@ def modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order):
                 else:
                     if reverify_mod_script != None: cf.main_config["EFlagSelectedModScripts"][set_mod_script] = {"enabled": False}
             else:
-                saveSettings()
-                printSuccessMessage("Successfully saved Mod Script settings!")
+                printSuccessMessage("Successfully changed Mod Script settings!")
                 return
-            saveSettings()
         else:
-            saveSettings()
-            printSuccessMessage("Successfully saved Mod Script settings!")
+            printSuccessMessage("Successfully changed Mod Script settings!")
             return
     if reverify_mod_script == None: return modScriptSettings(se, reverify_mod_script, mods_manifest, mod_order)
 def mainModManager(reverify_mod_script=None, mods_manifest=None, mod_order=None, start_index=None, use_already=False):
@@ -518,10 +523,11 @@ def mainModManager(reverify_mod_script=None, mods_manifest=None, mod_order=None,
         generated_ui_options.append({"index": 1000000, "message": ts("Mod Script Settings")})
         generated_ui_options.append({"index": 1000001, "message": ts("Special Mod Settings")})
         if checkSyncFolder(): generated_ui_options.append({"index": 1000002, "message": ts("Sync Mods from Installation Folder")})
-        generated_ui_options.append({"index": 1000003, "message": ts("Open Mods Folder")})
-        generated_ui_options.append({"index": 1000004, "message": ts("Disable Applying Mods")})
-        generated_ui_options.append({"index": 1000005, "message": ts("Clear Installed Mods [Reinstall Roblox]")})
-        opt = generateMenuSelection(generated_ui_options, star_option=ts("Exit Mods Manager"), scripted_responses={"_shift_up": "u", "_shift_down": "d"}, start_index=start_index)
+        generated_ui_options.append({"index": 1000003, "message": ts("Import Mod ZIP")})
+        generated_ui_options.append({"index": 1000004, "message": ts("Open Mods Folder")})
+        generated_ui_options.append({"index": 1000005, "message": ts("Disable Applying Mods")})
+        generated_ui_options.append({"index": 1000006, "message": ts("Clear Installed Mods [Reinstall Roblox]")})
+        opt = generateMenuSelection(generated_ui_options, star_option=ts("Save & Exit Mods Manager"), scripted_responses={"_shift_up": "u", "_shift_down": "d"}, start_index=start_index)
     else:
         generated_ui_options = []
         mods_manifest = generateModsManifest()
@@ -534,8 +540,17 @@ def mainModManager(reverify_mod_script=None, mods_manifest=None, mod_order=None,
         if opt["index"] == 1000000: modScriptSettings(0, reverify_mod_script, mods_manifest, mod_order)
         elif opt["index"] == 1000001: specialMods()
         elif opt["index"] == 1000002: syncMods()
-        elif opt["index"] == 1000003: openModsFolder()
-        elif opt["index"] == 1000004:
+        elif opt["index"] == 1000003:
+            printMainMessage("Please enter the path to the mod zip file you want to import.")
+            import_suc, files = cf.file_selector.select_files(ts("Select the mod zip files to import into your mods folder."), filetypes=[("Zip Files", "*.zip")])
+            if not import_suc: printErrorMessage("Failed to select files.")
+            elif len(files) > 0:
+                printMainMessage("Importing mods..")
+                extractMods([a.path for a in files if a.ok])
+                printSuccessMessage("Successfully imported mods!")
+            else: printErrorMessage("No files has been selected!")
+        elif opt["index"] == 1000004: openModsFolder()
+        elif opt["index"] == 1000005:
             printMainMessage("Disabling mods..")
             cf.main_config["EFlagEnableMods"] = False
             saveSettings()
@@ -544,16 +559,15 @@ def mainModManager(reverify_mod_script=None, mods_manifest=None, mod_order=None,
             d = input("> ")
             if isYes(d) == True:
                 cf.submit_status.start()
-                res = cf.handler.installRoblox(forceQuit=cf.main_os == "Windows", debug=(cf.main_config.get("EFlagEnableDebugMode") == True), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False, downloadToken=createDownloadToken(studio=False))
+                res = cf.rbxm.installRoblox(forceQuit=cf.main_os == "Windows", debug=(cf.main_config.get("EFlagEnableDebugMode") == True), verifyInstall=cf.main_config.get("EFlagVerifyRobloxHashAfterInstall")!=False, downloadToken=createDownloadToken(studio=False))
                 cf.submit_status.end()
                 if res and res["success"] == False: printErrorMessage("There is an issue while trying to install Roblox. Please try again by restarting this app!")
             elif isNo(d) == True:
-                saveSettings()
                 printDebugMessage("User selected: False")
                 return
             printMainMessage("Exiting Mods Manager..")
             return
-        elif opt["index"] == 1000005: continueToInstallRobloxOptions(reinstall=True)
+        elif opt["index"] == 1000006: continueToInstallRobloxOptions(reinstall=True)
         else:
             if not (cf.main_config.get("EFlagEnabledMods") and isinstance(cf.main_config.get("EFlagEnabledMods"), dict)): cf.main_config["EFlagEnabledMods"] = {}
             if opt.get("mod_info"):
@@ -587,9 +601,10 @@ def mainModManager(reverify_mod_script=None, mods_manifest=None, mod_order=None,
             saveSettings()
             if reverify_mod_script == None: return mainModManager(start_index=opt.get("current_index", 0))
             else: printMainMessage("Exiting Mods Manager.."); return 5
+        saveSettings()
         if reverify_mod_script == None: mainModManager()
         else: printMainMessage("Exiting Mods Manager.."); return 5
-    else: return
+    else: saveSettings(); return
 def continueToModsManager(reverify_mod_script=None): # Mods Manager
     if cf.main_config.get("EFlagEnableMods") == True:
         if cf.main_config.get("EFlagDisableModsManagerAccess") != True: mainModManager(reverify_mod_script=reverify_mod_script)

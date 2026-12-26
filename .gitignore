@@ -4,3 +4,5 @@ __pycache__
 .gitignore
 Configuration.json
 *.pyc
+nuitka-crash-report.xml
+Apps/*.zip

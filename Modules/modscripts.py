@@ -1,7 +1,7 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0l
+# v2.6.0m
 # 
 
 import Modules.config as cf
@@ -15,6 +15,9 @@ import datetime
 import importlib.util
 import re
 
+RESTRICTED_FFLAGS = frozenset(("EFlagDiscordWebhookURL", "EFlagRobloxLinkShortcuts"))
+_mod_config_mtimes = {}
+
 # Mod Script Runtime
 def setBaseVariables():
     OrangeAPI.cached_information = {}
@@ -24,322 +27,306 @@ def setBaseVariables():
     OrangeAPI.launched_from_bootstrap = True
     OrangeAPI.current_version["bootstrap_version"] = cf.current_version["version"]
 def loadModScript(sel_mo: str):
-    if os.path.exists(os.path.join(cf.mods_folder, "Mods", sel_mo, "Manifest.json")):
-        rcf.mod_script_jsons[sel_mo] = readJSONFile(os.path.join(cf.mods_folder, "Mods", sel_mo, "Manifest.json"))
-        if rcf.mod_script_jsons.get(sel_mo):
-            if rcf.mods_manifest.get(sel_mo) and rcf.mods_manifest.get(sel_mo).get("mod_script") == True:
-                printMainMessage(f"Preparing Mod Script ({sel_mo})..")
-                mod_manifest = rcf.mods_manifest.get(sel_mo)
-                if mod_manifest["mod_script_supports"] <= cf.current_version["version"] and mod_manifest["mod_script_end_support"] > cf.current_version["version"] and mod_manifest["mod_script_supports_operating_system"] == True and mod_manifest["python_version"] <= cf.pip_class.getCurrentPythonVersion():
-                    def s(sel_mod):
-                        nonlocal mod_manifest
-                        with open(os.path.join(cf.mods_folder, "Mods", sel_mod, "ModScript.py"), "r", encoding="utf-8") as f: mod_script_text = f.read()
-                        approved_items_list = cf.main_config.get('EFlagSelectedModScripts').get(sel_mod).get("permissions", [])
-                        approved_through_scan = True
-
-                        for i, v in rbx.roblox_event_info.items():
-                            if v.get("detection") and v.get("detection") in mod_script_text and (not (i in approved_items_list)): approved_through_scan = False
-                        if mod_manifest.get("permissions"):
-                            for i in mod_manifest["permissions"]:
-                                if not i in approved_items_list: approved_through_scan = False
-                        if mod_manifest.get("python_modules"):
-                            for i in mod_manifest["python_modules"]:
-                                if not f"pip_{i}" in approved_items_list: approved_through_scan = False
-                        mod_script_detail = cf.main_config.get('EFlagSelectedModScripts').get(sel_mo)
-                        if mod_manifest["mod_script_hash"] != mod_script_detail.get("hash", ""): approved_through_scan = False; printDebugMessage(f"Unable to validate hash: {cf.main_config.get('EFlagSelectedModScripts').get(sel_mo).get('hash', '')} => {mod_manifest['mod_script_hash']}")
-                        if approved_through_scan == True:
-                            if mod_manifest.get("python_modules"):
-                                printDebugMessage("Validating Installation of Mod Script Modules..")
-                                if not cf.pip_class.installed(mod_manifest.get("python_modules", []), boolonly=True): cf.pip_class.install(mod_manifest.get("python_modules", []))
-                            printDebugMessage("Initalizing Components..")
-                            script_path = os.path.join(cf.mods_folder, "Mods", sel_mod, "ModScript.py")
+    manifest_file = os.path.join(cf.mods_folder, "Mods", sel_mo, "Manifest.json")
+    manifest_data = readJSONFile(manifest_file)
+    if not manifest_data: return
+    cf.rcf.mod_script_jsons[sel_mo] = manifest_data
+    printMainMessage(f"Preparing Mod Script ({sel_mo})..")
+    mod_manifest = cf.rcf.mods_manifest.get(sel_mo)
+    if not mod_manifest or not (mod_manifest.get("mod_script") == True):
+        printErrorMessage("Unable to find mod script under manifest.")
+        printMainMessage(cf.rcf.mods_manifest)
+        return
+    py_supported = cf.pip_class.pythonSupported(*map(cf.pip_class._to_int, mod_manifest["python_version"].split(".")[:3]))
+    if not (mod_manifest["mod_script_supports"] <= cf.current_version["version"] and mod_manifest["mod_script_end_support"] > cf.current_version["version"] and mod_manifest["mod_script_supports_operating_system"] == True and py_supported):
+        printMainMessage("This mod script is no longer support because of the following reasons:")
+        if mod_manifest["mod_script_supports"] > cf.current_version["version"]:
+            printYellowMessage(f"- This mod script requests a newer version of {obName0()}. Please update to {obName0()} v{mod_manifest['mod_script_supports']}")
+        if not py_supported:
+            printYellowMessage(f"- This mod script requires a newer version of Python. Please update to {mod_manifest['python_version']}")
+        if mod_manifest["mod_script_supports_operating_system"] == False:
+            printYellowMessage(f"- This mod script is not supported on {cf.main_os}!")
+        if mod_manifest["mod_script_end_support"] <= cf.current_version["version"]:
+            printYellowMessage("- This mod script has reached their end support! Creator Note:")
+            printYellowMessage(mod_manifest["mod_script_end_support_reasoning"])
+        return
+    def s(sel_mod):
+        nonlocal mod_manifest
+        mod_dir = os.path.join(cf.mods_folder, "Mods", sel_mod)
+        script_path = os.path.join(mod_dir, "ModScript.py")
+        with open(script_path, "r", encoding="utf-8") as f: mod_script_text = f.read()
+        mod_script_detail = cf.main_config.get("EFlagSelectedModScripts", {}).get(sel_mod, {})
+        approved_items_list = mod_script_detail.get("permissions", [])
+        approved_set = set(approved_items_list)
+        approved_through_scan = True
+        for i, v in rbx.roblox_event_info.items():
+            det = v.get("detection")
+            if det and det in mod_script_text and i not in approved_set:
+                approved_through_scan = False
+                break
+        if approved_through_scan and mod_manifest.get("permissions"):
+            for i in mod_manifest["permissions"]:
+                if i not in approved_set:
+                    approved_through_scan = False
+                    break
+        if approved_through_scan and mod_manifest.get("python_modules"):
+            for i in mod_manifest["python_modules"]:
+                if f"pip_{i}" not in approved_set:
+                    approved_through_scan = False
+                    break
+        if mod_manifest["mod_script_hash"] != mod_script_detail.get("hash", ""):
+            approved_through_scan = False
+            printDebugMessage(f"Unable to validate hash: {mod_script_detail.get('hash', '')} => {mod_manifest['mod_script_hash']}")
+        if approved_through_scan:
+            py_mods = mod_manifest.get("python_modules")
+            if py_mods:
+                printDebugMessage("Validating Installation of Mod Script Modules..")
+                if not cf.pip_class.installed(py_mods, boolonly=True): cf.pip_class.install(py_mods)
+            printDebugMessage("Initalizing Components..")
+            cached_script_path = os.path.join(mod_dir, ".ModScript_cached.py")
+            try:
+                secret_key = os.urandom(3).hex()
+                cf.rcf.generated_secret_keys[sel_mod] = secret_key
+                cf.rcf.generated_api_instances[sel_mod] = OrangeAPI.OrangeAPI(OrangeAPI.OrangeAPIDetails(sel_mod, secret_key))
+                OrangeAPI.request_queues[sel_mod] = queue.Queue()
+                translation_path = os.path.join(mod_dir, "Translations")
+                if os.path.exists(translation_path): OrangeAPI.translators[sel_mod] = PyKits.Translator(translation_folder=translation_path, start_language="en", end_language=cf.terminal.translator.end_language, delimiter="\x1f")
+                else: OrangeAPI.translators[sel_mod] = cf.terminal.translator
+                cf.rcf.orangeapi_modules[sel_mod] = OrangeAPI
+                if not os.path.exists(cached_script_path) or os.path.getmtime(cached_script_path) < os.path.getmtime(script_path):
+                    ms_contents = RE_ORANGE_IMPORT.sub(r'#\1', mod_script_text)
+                    ms_contents = (
+                        ms_contents.replace("EfazRobloxBootstrapAPI", "OrangeAPI")
+                        .replace("from OrangeAPI import OrangeAPI;", "import OrangeAPI as orange; OrangeAPI = orange.OrangeAPI();")
+                        .replace(" = OrangeAPI()", " = OrangeAPI")
+                    )
+                    ms_contents = REDIRECT_PATTERN.sub(r'\1 OrangeAPI', ms_contents)
+                    with open(cached_script_path, "w", encoding="utf-8") as f: f.write(ms_contents)
+                spec = importlib.util.spec_from_file_location(f"ModScript_{sel_mod}", cached_script_path)
+                mod_module = importlib.util.module_from_spec(spec)
+                cf.rcf.mod_script_modules[sel_mod] = mod_module
+                setattr(mod_module, "OrangeAPI", OrangeAPI.OrangeAPIProxy(cf.rcf.generated_api_instances[sel_mod]))
+                is_studio = cf.run_studio == True
+                undefined_func = {
+                    "endRoblox": lambda pid="": cf.rbxm.endRoblox(pid=pid, studio=is_studio),
+                    "endOppositeRoblox": lambda pid="": cf.rbxm.endRoblox(pid=pid, studio=not is_studio),
+                    "getIfRobloxIsOpen": lambda pid="": cf.rbxm.getIfRobloxIsOpen(pid=pid, studio=is_studio),
+                    "getInstalledRobloxVersion": lambda: cf.rbxm.getCurrentClientVersion(studio=is_studio),
+                    "getOppositeInstalledRobloxVersion": lambda: cf.rbxm.getCurrentClientVersion(studio=not is_studio),
+                    "getInstalledRobloxStudioVersion": lambda: cf.rbxm.getCurrentClientVersion(studio=True),
+                    "getInstalledRobloxPlayerVersion": lambda: cf.rbxm.getCurrentClientVersion(studio=False),
+                    "getRobloxInstallFolder": cf.rbxm.getRobloxInstallFolder,
+                    "getLatestRobloxPid": lambda: cf.rbxm.getLatestOpenedRobloxPid(studio=is_studio),
+                    "getOpenedRobloxPids": lambda: cf.rbxm.getOpenedRobloxPids(studio=is_studio),
+                    "getIfOSSupported": cf.pip_class.osSupported,
+                    "getIfPythonSupported": cf.pip_class.pythonSupported,
+                    "getIfConnectedToInternet": cf.pip_class.getIfConnectedToInternet,
+                    "getIf32BitWindows": cf.pip_class.getIf32BitWindows,
+                    "getRequest": cf.requests.get,
+                    "postRequest": cf.requests.post,
+                    "deleteRequest": cf.requests.delete,
+                    "getOrangeBloxName": obName0,
+                    "getOrangeBloxEmoji": obName1,
+                    "getOrangeBloxColorAnsi": obColorA,
+                    "getOrangeBloxColorHex": obColorH,
+                }
+                func_list = {**defined_func, **undefined_func}
+                def handleRequests(selected_mod_scriptt, approved_lis):
+                    api_instance = cf.rcf.orangeapi_modules[selected_mod_scriptt]
+                    queue_block = api_instance.request_queues[selected_mod_scriptt]
+                    expected_secret = cf.rcf.generated_secret_keys[selected_mod_scriptt]
+                    RequestCls = api_instance.Request
+                    get_func = func_list.get
+                    is_undef = undefined_func.__contains__
+                    permitted_funcs = set(approved_lis) | {
+                        k for k, val in rbx.roblox_event_info.items() if val.get("free") == True
+                    }
+                    while True:
+                        try:
+                            v = queue_block.get()
+                            if v is None: break
                             try:
-                                # Create API Copy
-                                rcf.generated_secret_keys[sel_mod] = os.urandom(3).hex()
-                                rcf.generated_api_instances[sel_mod] = OrangeAPI.OrangeAPI(OrangeAPI.OrangeAPIDetails(sel_mod, rcf.generated_secret_keys[sel_mod]))
-                                OrangeAPI.request_queues[sel_mod] = queue.Queue()
-                                
-                                translation_path = os.path.join(cf.mods_folder, "Mods", sel_mod, "Translations", cf.main_config.get("EFlagSelectedBootstrapLanguage", "en") + ".json")
-                                if os.path.exists(translation_path): OrangeAPI.translators[sel_mod] = PyKits.Translator(lang=translation_path)
-                                else: OrangeAPI.translators[sel_mod] = cf.stdout.translation_obj
-                                rcf.orangeapi_modules[sel_mod] = OrangeAPI
-
-                                # Load Mod Script
-                                with open(script_path, "r", encoding="utf-8") as f: org_content = f.read()
-                                ms_contents = org_content
-                                ms_contents = re.sub(r'^(import OrangeAPI|from OrangeAPI)', r'#\1', ms_contents, flags=re.MULTILINE)
-                                ms_contents = ms_contents.replace("EfazRobloxBootstrapAPI", "OrangeAPI")
-                                ms_contents = ms_contents.replace("from OrangeAPI import OrangeAPI;", "import OrangeAPI as orange; OrangeAPI = orange.OrangeAPI();").replace(" = OrangeAPI()", " = OrangeAPI")
-                                modules_to_redirect = ["RobloxManager", "RobloxFastFlagsInstaller", "PipHandler", "PyKits", "Install", "Modules.", "Main", "builtins"]
-                                for module in modules_to_redirect: ms_contents = ms_contents.replace(f"import {module}", "import OrangeAPI").replace(f"from {module}", "from OrangeAPI")
-                                if ms_contents != org_content:
-                                    with open(script_path, "w", encoding="utf-8") as f: f.write(ms_contents)
-                                spec = importlib.util.spec_from_file_location(f"ModScript_{sel_mod}", script_path)
-                                rcf.mod_script_modules[sel_mod] = importlib.util.module_from_spec(spec)
-                                proxy_api = OrangeAPI.OrangeAPIProxy(rcf.generated_api_instances[sel_mod])
-                                setattr(rcf.mod_script_modules[sel_mod], "OrangeAPI", proxy_api)
-                                
-                                undefined_func = {
-                                    "endRoblox": lambda pid="": cf.handler.endRoblox(pid=pid, studio=cf.run_studio==True),
-                                    "endOppositeRoblox": lambda pid="": cf.handler.endRoblox(pid=pid, studio=cf.run_studio!=True),
-                                    "getIfRobloxIsOpen": lambda pid="": cf.handler.getIfRobloxIsOpen(pid=pid, studio=cf.run_studio==True),
-                                    "getInstalledRobloxVersion": lambda: cf.handler.getCurrentClientVersion(studio=cf.run_studio==True),
-                                    "getOppositeInstalledRobloxVersion": lambda: cf.handler.getCurrentClientVersion(studio=cf.run_studio!=True),
-                                    "getInstalledRobloxStudioVersion": lambda: cf.handler.getCurrentClientVersion(studio=True),
-                                    "getInstalledRobloxPlayerVersion": lambda: cf.handler.getCurrentClientVersion(studio=False),
-                                    "getRobloxInstallFolder": cf.handler.getRobloxInstallFolder,
-                                    "getLatestRobloxPid": lambda: cf.handler.getLatestOpenedRobloxPid(studio=cf.run_studio==True),
-                                    "getOpenedRobloxPids": lambda: cf.handler.getOpenedRobloxPids(studio=cf.run_studio==True),
-                                    "getIfOSSupported": cf.pip_class.osSupported,
-                                    "getIfPythonSupported": cf.pip_class.pythonSupported,
-                                    "getIfConnectedToInternet": cf.pip_class.getIfConnectedToInternet,
-                                    "getIf32BitWindows": cf.pip_class.getIf32BitWindows,
-                                    "getRequest": cf.requests.get,
-                                    "postRequest": cf.requests.post,
-                                    "deleteRequest": cf.requests.delete,
-                                    "getOrangeBloxName": obName0,
-                                    "getOrangeBloxEmoji": obName1,
-                                    "getOrangeBloxColorAnsi": obColorA,
-                                    "getOrangeBloxColorHex": obColorH,
-                                }
-                                func_list = dict(defined_func)
-                                func_list.update(undefined_func)
-                                
-                                # Set and Handle API to Mod Script
-                                def handleRequests(selected_mod_scriptt, approved_lis):
-                                    queue_block = rcf.orangeapi_modules[selected_mod_scriptt].request_queues[selected_mod_scriptt]
-                                    while True:
-                                        try:
-                                            v = queue_block.get()
-                                            if v is None: break
-                                            if isinstance(v, rcf.orangeapi_modules[selected_mod_scriptt].Request):
-                                                identification = v.id.split("|")
-                                                if identification[0] != selected_mod_scriptt:
-                                                    queue_block.task_done()
-                                                    continue
-                                                try:
-                                                    if ((v.requested in approved_lis) or (rbx.roblox_event_info.get(v.requested, {"free": False}).get("free") == True)) and (v.fulfilled == False):
-                                                        if identification[1] == rcf.generated_secret_keys[identification[0]]:
-                                                            if v and func_list.get(v.requested):
-                                                                if v and v.fulfilled == False:
-                                                                    try:
-                                                                        if undefined_func.get(v.requested):
-                                                                            if isinstance(v.args, list): val = func_list.get(v.requested)(*(v.args))
-                                                                            elif isinstance(v.args, dict): val = func_list.get(v.requested)(**(v.args))
-                                                                            else: val = func_list.get(v.requested)()
-                                                                        else:
-                                                                            if isinstance(v.args, list): val = func_list.get(v.requested)(identification[0], *(v.args))
-                                                                            elif isinstance(v.args, dict): val = func_list.get(v.requested)(identification[0], **(v.args))
-                                                                            else: val = func_list.get(v.requested)(identification[0])
-                                                                        v.complete_request(code=0, value=val)
-                                                                    except Exception: v.complete_request(code=1)
-                                                                    queue_block.task_done()
-                                                            else:
-                                                                v.complete_request(code=3)
-                                                                queue_block.task_done()
-                                                        else:
-                                                            v.complete_request(code=7)
-                                                            queue_block.task_done()
-                                                    else:
-                                                        v.complete_request(code=2)
-                                                        queue_block.task_done()
-                                                        printDebugMessage(f"This mod script ({selected_mod_scriptt}) is requesting use of a function ({v.requested}) that is not permitted. Please check Manifest.json and verify using the Mod Manager!")
-                                                except Exception:
-                                                    v.complete_request(code=4)
-                                                    queue_block.task_done()
-                                                    printDebugMessage(f"Something went wrong with pinging the mod script {selected_mod_scriptt}: \n{trace()}")
-                                        except Exception:
-                                            resulting_err = trace()
-                                            printDebugMessage(f"Error from Mod Script module: \n{resulting_err}")
-                                            printErrorMessage(f"Ended accepting requests from Mod Scripts ({selected_mod_scriptt}) due to an issue. | Code: 1")
-                                def setPythonAPIs(selected_mod_scripttt, apr_li):
-                                    # Set and Handle Printing Functions
-                                    def handlePrint(mes): printMainMessage(f"[MOD SCRIPT]: {mes}")
-                                    def empty_str(*args, **kwargs): return ""
-                                    def empty(*args, **kwargs): return None
-                                    def open_config(*args, **kwargs):
-                                        mod_script_config = {}
-                                        config_path = os.path.join(cf.mods_folder, "Mods", selected_mod_scripttt, f"Configuration_{cf.user_folder_name}")
-                                        if os.path.exists(config_path):
+                                if not isinstance(v, RequestCls): continue
+                                identification = v.id.split("|", 2)
+                                if len(identification) < 2 or identification[0] != selected_mod_scriptt: continue
+                                mod_id = identification[0]
+                                req_secret = identification[1]
+                                req_name = v.requested
+                                if req_name in permitted_funcs and not v.fulfilled:
+                                    if req_secret == expected_secret:
+                                        target_fn = get_func(req_name)
+                                        if target_fn:
                                             try:
-                                                with open(config_path, "r", encoding="utf-8") as f: mod_script_config = json.load(f)
-                                            except Exception: printDebugMessage("Invalid Mod Script Configuration, returned blank.")
-                                        return mod_script_config 
-                                    if not (("grantMaximumAbility" in apr_li)):
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "print", handlePrint)
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "input", empty_str)
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "write", empty)
-                                        if not ("grantFileEditing" in apr_li or rbx.roblox_event_info.get("grantFileEditing", {"free": False}).get("free") == True): setattr(rcf.mod_script_modules[sel_mod], "open", open_config)
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "exec", None)
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "eval", None)
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "setattr", empty)
-                                        setattr(rcf.mod_script_modules[selected_mod_scripttt], "__import__", empty)
-
-                                # Launch API
-                                cf.pip_class.startThread(setPythonAPIs, True, sel_mod, list(approved_items_list))
-                                cf.pip_class.startThread(handleRequests, True, sel_mod, list(approved_items_list))
-                                printDebugMessage(f"Launched OrangeAPI v{OrangeAPI.current_version['version']}!")
-                                
-                                # Launch Script
-                                printDebugMessage("Starting Mod Script..")
-                                spec.loader.exec_module(rcf.mod_script_modules[sel_mod])
-                                printSuccessMessage("Successfully connected to script!")
+                                                args = v.args
+                                                if is_undef(req_name):
+                                                    if isinstance(args, list): val = target_fn(*args)
+                                                    elif isinstance(args, dict): val = target_fn(**args)
+                                                    else: val = target_fn()
+                                                else:
+                                                    if isinstance(args, list): val = target_fn(mod_id, *args)
+                                                    elif isinstance(args, dict): val = target_fn(mod_id, **args)
+                                                    else: val = target_fn(mod_id)
+                                                v.complete_request(code=0, value=val)
+                                            except Exception: v.complete_request(code=1)
+                                        else: v.complete_request(code=3)
+                                    else: v.complete_request(code=7)
+                                else:
+                                    v.complete_request(code=2)
+                                    printDebugMessage(f"This mod script ({selected_mod_scriptt}) is requesting use of a function ({req_name}) that is not permitted. Please check Manifest.json and verify using the Mod Manager!")
                             except Exception:
-                                printDebugMessage(f"Error from Mod Script module: \n{trace()}")
-                                printErrorMessage("Something went wrong while connecting to the Mod Script script!")
-                        else:
-                            if cf.skip_modification_mode: printErrorMessage("Please reverify this mod script in settings in order to continue!")
-                            else:
-                                printErrorMessage("Please reverify this mod script in order to continue!")
-                                from Modules.menu import continueToModsManager
-                                resb = continueToModsManager(reverify_mod_script=sel_mod)
-                                if resb == 5: return
-                                else: mod_manifest = generateModsManifest().get(sel_mod); s(sel_mod)
-                    s(str(sel_mo))
-                else:
-                    printMainMessage("This mod script is no longer support because of the following reasons:")
-                    if mod_manifest["mod_script_supports"] > cf.current_version["version"]: printYellowMessage(f"- This mod script requests a newer version of {obName0()}. Please update to {obName0()} v{mod_manifest['mod_script_supports']}")
-                    if mod_manifest["python_version"] > cf.pip_class.getCurrentPythonVersion(): printYellowMessage(f"- This mod script requires a newer version of Python. Please update to {mod_manifest['python_version']}")
-                    if mod_manifest["mod_script_supports_operating_system"] == False:
-                        if cf.main_os == "Darwin": printYellowMessage(f"- This mod script is only supported for Windows!")
-                        elif cf.main_os == "Windows": printYellowMessage(f"- This mod script is only supported for macOS!")
-                        else: printYellowMessage(f"- This mod script is only supported for macOS or Windows!")
-                    if mod_manifest["mod_script_supports"] > cf.current_version["version"] or mod_manifest["mod_script_end_support"] <= cf.current_version["version"]:
-                        printYellowMessage(f"- This mod script has reached their end support! Creator Note:")
-                        printYellowMessage(mod_manifest["mod_script_end_support_reasoning"])
-            else: printErrorMessage("Unable to find mod script under manifest.")
+                                v.complete_request(code=4)
+                                printDebugMessage(f"Something went wrong with pinging the mod script {selected_mod_scriptt}: \n{trace()}")
+                            finally: queue_block.task_done()
+                        except Exception:
+                            printDebugMessage(f"Error from Mod Script module: \n{trace()}")
+                            printErrorMessage(f"Ended accepting requests from Mod Scripts ({selected_mod_scriptt}) due to an issue. | Code: 1")
+                def setPythonAPIs(selected_mod_scripttt, apr_set):
+                    if "grantMaximumAbility" not in apr_set:
+                        target_mod = cf.rcf.mod_script_modules[selected_mod_scripttt]
+                        def handlePrint(mes): printMainMessage(f"[MOD SCRIPT]: {mes}")
+                        def empty_str(*args, **kwargs): return ""
+                        def empty(*args, **kwargs): return None
+                        def open_config(*args, **kwargs): return getConfiguration(selected_mod_scripttt)
+                        setattr(target_mod, "print", handlePrint)
+                        setattr(target_mod, "input", empty_str)
+                        setattr(target_mod, "write", empty)
+                        if "grantFileEditing" not in apr_set and not rbx.roblox_event_info.get("grantFileEditing", {}).get("free"): setattr(target_mod, "open", open_config)
+                        setattr(target_mod, "exec", None)
+                        setattr(target_mod, "eval", None)
+                        setattr(target_mod, "setattr", empty)
+                        setattr(target_mod, "__import__", empty)
+                setPythonAPIs(sel_mod, approved_set)
+                cf.pip_class.startThread(handleRequests, True, sel_mod, list(approved_set))
+                printDebugMessage(f"Launched OrangeAPI v{OrangeAPI.current_version['version']}!")
+                printDebugMessage("Starting Mod Script..")
+                spec.loader.exec_module(mod_module)
+                printSuccessMessage("Successfully connected to script!")
+            except Exception:
+                printDebugMessage(f"Error from Mod Script module: \n{trace()}")
+                printErrorMessage("Something went wrong while connecting to the Mod Script script!")
+        else:
+            if cf.skip_modification_mode: printErrorMessage("Please reverify this mod script in settings in order to continue!")
+            else:
+                printErrorMessage("Please reverify this mod script in order to continue!")
+                from Modules.menu import continueToModsManager
+                resb = continueToModsManager(reverify_mod_script=sel_mod)
+                if resb == 5: return
+                mod_manifest = generateModsManifest().get(sel_mod)
+                s(sel_mod)
+    s(str(sel_mo))
 def loadModScripts():
     if cf.main_config.get("EFlagEnableMods") == True:
-        if rcf.selected_mod_scripts and cf.main_config.get("EFlagAllowActivityTracking") != False and len(rcf.selected_mod_scripts) > 0:
+        if cf.rcf.selected_mod_scripts and cf.main_config.get("EFlagAllowActivityTracking") != False and len(cf.rcf.selected_mod_scripts) > 0:
             setBaseVariables()
-            for sel_mo in rcf.selected_mod_scripts: loadModScript(sel_mo)
+            for sel_mo in cf.rcf.selected_mod_scripts: loadModScript(sel_mo)
 
 # Mod Script Functions
-def getMainConf(scri: str): 
-    filtered_fflag = {}
-    restricted_fflags = ["EFlagDiscordWebhookURL", "EFlagRobloxLinkShortcuts"]
-    for i, v in cf.main_config.items():
-        if not (i in restricted_fflags): filtered_fflag[i] = v
-    return filtered_fflag
-def getFF(scri: str): 
-    if cf.run_studio == True: return cf.main_config.get("EFlagRobloxStudioFlags", {})
-    else: return cf.main_config.get("EFlagRobloxPlayerFlags", {})
-def setMainConf(scri: str, js: dict, full=False): 
-    if isinstance(js, dict):
-        before_config = cf.main_config
-        if full == True: 
-            cf.main_config = js
-            for i in before_config.keys(): 
-                if not cf.main_config.get(i): cf.modified_flags_from_mod_scripts.append(i)
-        else:
-            for i, v in js.items(): cf.main_config[i] = v
-        for i in js.keys(): 
-            if not i in cf.modified_flags_from_mod_scripts: cf.modified_flags_from_mod_scripts.append(i)
-def setFF(scri: str, js: dict, full=False): 
-    if isinstance(js, dict):
-        if full == True: 
-            if cf.run_studio == True: cf.main_config["EFlagRobloxStudioFlags"] = js
-            else: cf.main_config["EFlagRobloxPlayerFlags"] = js
-        else:
-            cf.main_config["EFlagRobloxPlayerFlags"] = cf.main_config.get("EFlagRobloxPlayerFlags", {})
-            cf.main_config["EFlagRobloxStudioFlags"] = cf.main_config.get("EFlagRobloxStudioFlags", {})
-            for i, v in js.items(): 
-                if cf.run_studio == True: cf.main_config["EFlagRobloxStudioFlags"][i] = v
-                else: cf.main_config["EFlagRobloxPlayerFlags"][i] = v
-        if cf.run_studio == True and not "EFlagRobloxStudioFlags" in cf.modified_flags_from_mod_scripts: cf.modified_flags_from_mod_scripts.append("EFlagRobloxStudioFlags")
-        elif not "EFlagRobloxPlayerFlags" in cf.modified_flags_from_mod_scripts: cf.modified_flags_from_mod_scripts.append("EFlagRobloxPlayerFlags")
-        filtered_fast_flags = {}
-        if cf.run_studio == True and cf.main_config.get("EFlagRobloxStudioFlags"):
-            for i, v in cf.main_config.get("EFlagRobloxStudioFlags").items():
-                if i and (not i.startswith("EFlag")): filtered_fast_flags[i] = v
-        elif cf.run_studio == False and cf.main_config.get("EFlagRobloxPlayerFlags"):
-            for i, v in cf.main_config.get("EFlagRobloxPlayerFlags").items():
-                if i and (not i.startswith("EFlag")): filtered_fast_flags[i] = v
-        cf.handler.installFastFlags(filtered_fast_flags, debug=(cf.main_config.get("EFlagEnableDebugMode") == True), endRobloxInstances=False, studio=cf.run_studio)
+def getMainConf(scri: str): return {k: v for k, v in cf.main_config.items() if k not in RESTRICTED_FFLAGS}
+def getFF(scri: str):
+    key = "EFlagRobloxStudioFlags" if cf.run_studio == True else "EFlagRobloxPlayerFlags"
+    return cf.main_config.get(key, {})
+def setMainConf(scri: str, js: dict, full=False):
+    if not isinstance(js, dict): return
+    js = {k: v for k, v in js.items() if k not in RESTRICTED_FFLAGS}
+    mod_flags = cf.modified_flags_from_mod_scripts
+    mod_flags_set = set(mod_flags)
+    if full == True:
+        protected_backup = {k: cf.main_config[k] for k in RESTRICTED_FFLAGS if k in cf.main_config}
+        before_keys = set(cf.main_config.keys())
+        cf.main_config.clear()
+        cf.main_config.update(js)
+        cf.main_config.update(protected_backup)
+        for i in before_keys:
+            if not cf.main_config.get(i) and i not in mod_flags_set:
+                mod_flags.append(i)
+                mod_flags_set.add(i)
+    else: cf.main_config.update(js)
+    for i in js:
+        if i not in mod_flags_set:
+            mod_flags.append(i)
+            mod_flags_set.add(i)
+def _applyFastFlags(js: dict, full: bool):
+    is_studio = cf.run_studio == True
+    target_key = "EFlagRobloxStudioFlags" if is_studio else "EFlagRobloxPlayerFlags"
+    if full == True: cf.main_config[target_key] = js
+    else:
+        cf.main_config.setdefault("EFlagRobloxPlayerFlags", {})
+        cf.main_config.setdefault("EFlagRobloxStudioFlags", {})
+        cf.main_config[target_key].update(js)
+    raw_flags = cf.main_config.get(target_key) or {}
+    filtered_fast_flags = {k: v for k, v in raw_flags.items() if k and not k.startswith("EFlag")}
+    cf.rbxm.installFastFlags(
+        filtered_fast_flags,
+        debug=(cf.main_config.get("EFlagEnableDebugMode") == True),
+        endRobloxInstances=False,
+        studio=cf.run_studio
+    )
+    return target_key
+def setFF(scri: str, js: dict, full=False):
+    if not isinstance(js, dict): return
+    target_key = _applyFastFlags(js, full)
+    if target_key in cf.modified_flags_from_mod_scripts: return
+    cf.modified_flags_from_mod_scripts.append(target_key)
 def saveMainConf(scri: str, js: dict, full=False): 
-    if isinstance(js, dict):
-        if full == True:
-            filtered_fflag = {}
-            filtered_fflag["EFlagRobloxPlayerFlags"] = cf.main_config.get("EFlagRobloxPlayerFlags", {})
-            filtered_fflag["EFlagRobloxStudioFlags"] = cf.main_config.get("EFlagRobloxStudioFlags", {})
-            for i, v in js.items():
-                if not ("EFlag" in i): 
-                    if cf.run_studio == True: filtered_fflag["EFlagRobloxStudioFlags"][i] = v
-                    else: filtered_fflag["EFlagRobloxPlayerFlags"][i] = v
-                else: cf.main_config[i] = v
-            cf.main_config = filtered_fflag
-        else:
-            cf.main_config["EFlagRobloxPlayerFlags"] = cf.main_config.get("EFlagRobloxPlayerFlags", {})
-            cf.main_config["EFlagRobloxStudioFlags"] = cf.main_config.get("EFlagRobloxStudioFlags", {})
-            for i, v in js.items():
-                if not ("EFlag" in i):
-                    if cf.run_studio == True: cf.main_config["EFlagRobloxStudioFlags"][i] = v
-                    else: cf.main_config["EFlagRobloxPlayerFlags"][i] = v
-                else: cf.main_config[i] = v
-        if cf.run_studio == True and "EFlagRobloxStudioFlags" in cf.modified_flags_from_mod_scripts: cf.modified_flags_from_mod_scripts.remove("EFlagRobloxStudioFlags")
-        elif "EFlagRobloxPlayerFlags" in cf.modified_flags_from_mod_scripts: cf.modified_flags_from_mod_scripts.remove("EFlagRobloxPlayerFlags")
-        saveSettings()
+    if not isinstance(js, dict): return
+    js = {k: v for k, v in js.items() if k not in RESTRICTED_FFLAGS}
+    is_studio = cf.run_studio == True
+    target_key = "EFlagRobloxStudioFlags" if is_studio else "EFlagRobloxPlayerFlags"
+    if full == True:
+        target_dict = {
+            "EFlagRobloxPlayerFlags": cf.main_config.get("EFlagRobloxPlayerFlags", {}),
+            "EFlagRobloxStudioFlags": cf.main_config.get("EFlagRobloxStudioFlags", {}),
+            **{k: cf.main_config[k] for k in RESTRICTED_FFLAGS if k in cf.main_config}
+        }
+        cf.main_config.clear()
+        cf.main_config.update(target_dict)
+    else:
+        cf.main_config.setdefault("EFlagRobloxPlayerFlags", {})
+        cf.main_config.setdefault("EFlagRobloxStudioFlags", {})
+    ff_bucket = cf.main_config[target_key]
+    for i, v in js.items():
+        if "EFlag" not in i: ff_bucket[i] = v
+        else: cf.main_config[i] = v
+    if target_key in cf.modified_flags_from_mod_scripts: cf.modified_flags_from_mod_scripts.remove(target_key)
+    saveSettings()
 def saveFF(scri: str, js: dict, full=False):
-    if isinstance(js, dict):
-        if full == True: 
-            if cf.run_studio == True: cf.main_config["EFlagRobloxStudioFlags"] = js
-            else: cf.main_config["EFlagRobloxPlayerFlags"] = js
-        else:
-            cf.main_config["EFlagRobloxPlayerFlags"] = cf.main_config.get("EFlagRobloxPlayerFlags", {})
-            cf.main_config["EFlagRobloxStudioFlags"] = cf.main_config.get("EFlagRobloxStudioFlags", {})
-            for i, v in js.items(): 
-                if cf.run_studio == True: cf.main_config["EFlagRobloxStudioFlags"][i] = v
-                else: cf.main_config["EFlagRobloxPlayerFlags"][i] = v
-        filtered_fast_flags = {}
-        if cf.run_studio == True and cf.main_config.get("EFlagRobloxStudioFlags"):
-            for i, v in cf.main_config.get("EFlagRobloxStudioFlags").items():
-                if i and (not i.startswith("EFlag")): filtered_fast_flags[i] = v
-        elif cf.run_studio == False and cf.main_config.get("EFlagRobloxPlayerFlags"):
-            for i, v in cf.main_config.get("EFlagRobloxPlayerFlags").items():
-                if i and (not i.startswith("EFlag")): filtered_fast_flags[i] = v
-        cf.handler.installFastFlags(filtered_fast_flags, debug=(cf.main_config.get("EFlagEnableDebugMode") == True), endRobloxInstances=False, studio=cf.run_studio)
-        saveSettings()
+    if not isinstance(js, dict): return
+    _applyFastFlags(js, full)
+    saveSettings()
 def sendBloxstrapRPC(scri: str, info: dict, disableWebhook: bool=True): onBloxstrapMessage(info, disableWebhook)
 def getDebugMode(scri: str): return (cf.main_config.get("EFlagEnableDebugMode") == True)
 def getConfiguration(scri: str, name: str="*"):
-    if isinstance(name, str):
-        mod_script_config = {}
-        config_path = os.path.join(cf.mods_folder, "Mods", scri, f"Configuration_{cf.user_folder_name}")
-        if os.path.exists(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f: mod_script_config = json.load(f)
-            except Exception: printDebugMessage("Invalid mod script configuration, returned blank.")
-        if name == "*": return mod_script_config
-        else: return mod_script_config.get(name)
-    else: return None
+    if not isinstance(name, str): return None
+    scri = os.path.basename(scri)
+    config_path = os.path.join(cf.mods_folder, "Mods", scri, f"Configuration_{cf.user_folder_name}")
+    current_mtime = os.path.getmtime(config_path) if os.path.exists(config_path) else 0.0
+    if scri not in cf.mod_script_configs or _mod_config_mtimes.get(scri) != current_mtime:
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                cf.mod_script_configs[scri] = json.load(f)
+            _mod_config_mtimes[scri] = current_mtime
+        except Exception:
+            cf.mod_script_configs[scri] = {}
+            _mod_config_mtimes[scri] = 0.0
+            printDebugMessage("Invalid mod script configuration, returned blank.")
+    return cf.mod_script_configs[scri] if name == "*" else cf.mod_script_configs[scri].get(name)
+def _getOpenRobloxWindows():
+    inst = cf.rcf.connected_roblox_instance
+    if not inst: raise Exception("Connected Roblox Instance is not found!")
+    windows_opened = inst.getWindowsOpened()
+    if not windows_opened: raise Exception("No Roblox Windows found!")
+    return windows_opened
 def setRobloxWindowTitle(scri: str, title: str):
-    if isinstance(title, str):
-        if rcf.connected_roblox_instance:
-            windows_opened = rcf.connected_roblox_instance.getWindowsOpened()
-            if len(windows_opened) > 0:
-                for win in windows_opened: win.setWindowTitle(title)
-            else: raise Exception("No Roblox Windows found!")
-        else: raise Exception("Connected Roblox Instance is not found!")
-    else: raise Exception("Provided arguments are invalid!")
+    if not isinstance(title, str): raise Exception("Provided arguments are invalid!")
+    for win in _getOpenRobloxWindows(): win.setWindowTitle(title)
 def setRobloxWindowIcon(scri: str, icon: str):
-    if isinstance(icon, str):
-        if rcf.connected_roblox_instance:
-            windows_opened = rcf.connected_roblox_instance.getWindowsOpened()
-            if len(windows_opened) > 0:
-                for win in windows_opened: win.setWindowIcon(icon)
-            else: raise Exception("No Roblox Windows found!")
-        else: raise Exception("Connected Roblox Instance is not found!")
-    else: raise Exception("Provided arguments are invalid!")
+    if not isinstance(icon, str): raise Exception("Provided arguments are invalid!")
+    for win in _getOpenRobloxWindows(): win.setWindowIcon(icon)
 def focusRobloxWindow(scri: str):
-    if rcf.connected_roblox_instance:
-        windows_opened = rcf.connected_roblox_instance.getWindowsOpened()
-        if len(windows_opened) > 0:
-            for win in windows_opened: win.focusWindow()
-        else: raise Exception("No Roblox Windows found!")
-    else: raise Exception("Connected Roblox Instance is not found!")
-def getIfRobloxLaunched(scri: str): return rcf.roblox_launched_affect_mod_script == True
+    for win in _getOpenRobloxWindows(): win.focusWindow()
+def getIfRobloxLaunched(scri: str): return cf.rcf.roblox_launched_affect_mod_script == True
 def getRobloxAppSettings(scri: str):
-    a = cf.handler.getRobloxAppSettings()
+    a = cf.rbxm.getRobloxAppSettings()
     return {
         "success": a.get("success", False),
         "loggedInUser": a.get("loggedInUser", {}),
@@ -349,88 +336,90 @@ def getRobloxAppSettings(scri: str):
         "appConfiguration": a.get("appConfiguration", {})
     }
 def changeRobloxWindowSizeAndPosition(scri: str, size_x: int, size_y: int, position_x: int, position_y: int):
-    if isinstance(size_x, int) and isinstance(size_y, int) and isinstance(position_x, int) and isinstance(position_y, int):
-        if rcf.connected_roblox_instance:
-            windows_opened = rcf.connected_roblox_instance.getWindowsOpened()
-            if len(windows_opened) > 0:
-                for win in windows_opened:
-                    win.setWindowPositionAndSize(size_x, size_y, position_x, position_y)
-            else: raise Exception("No Roblox Windows found!")
-        else: raise Exception("Connected Roblox Instance is not found!")
-    else: raise Exception("Provided arguments are invalid!")
+    if not (isinstance(size_x, int) and isinstance(size_y, int) and isinstance(position_x, int) and isinstance(position_y, int)): raise Exception("Provided arguments are invalid!")
+    for win in _getOpenRobloxWindows(): win.setWindowPositionAndSize(size_x, size_y, position_x, position_y)
 def setConfiguration(scri: str, name: str="*", data=None):
-    if isinstance(name, str):
-        mod_script_config = {}
-        config_path = os.path.join(cf.mods_folder, "Mods", scri, f"Configuration_{cf.user_folder_name}")
-        if os.path.exists(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f: mod_script_config = json.load(f)
-            except Exception: printDebugMessage("Invalid Mod Script Configuration, returned blank.")
+    if not isinstance(name, str): return None
+    scri = os.path.basename(scri)
+    mod_dir = os.path.join(cf.mods_folder, "Mods", scri)
+    config_path = os.path.join(mod_dir, f"Configuration_{cf.user_folder_name}")
+    lock = PyKits.Lock(generateFileKey(f"ModCfgLock_{scri}", dire=mod_dir))
+    lock.acquire(timeout=1.0)
+    try:
+        getConfiguration(scri)
         if name == "*":
-            if isinstance(data, dict):
-                try:
-                    dumped = json.dumps(data)
-                    for i, v in data.items(): mod_script_config[i] = v
-                except Exception: printDebugMessage(f"Something went wrong saving Mod Script Configuration requested by mod script {scri}.")
-            else: printDebugMessage(f"Something went wrong saving Mod Script Configuration requested by mod script {scri}.")
-        else:
-            try:
-                dumped = json.dumps(data)
-                mod_script_config[name] = data
-            except Exception: printDebugMessage(f"Something went wrong saving Mod Script Configuration requested by mod script {scri}.")
-        with open(config_path, "w", encoding="utf-8") as f:  json.dump(mod_script_config, f, indent=4)
-    else: return None
+            if isinstance(data, dict): cf.mod_script_configs[scri].update(data)
+        else: cf.mod_script_configs[scri][name] = data
+        tmp_path = f"{config_path}.{os.getpid()}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f: json.dump(cf.mod_script_configs[scri], f, indent=4)
+        os.replace(tmp_path, config_path)
+        _mod_config_mtimes[scri] = os.path.getmtime(config_path)
+    except Exception: printDebugMessage(f"Something went wrong saving Mod Script Configuration requested by mod script {scri}.")
+    finally:
+        if hasattr(lock, "release"): lock.release()
 def unzipFile(scri: str, path: str, output: str, look_for: list=[], export_out: list=[], either: bool=False, check: bool=True):
-    path = str(path)
-    path = path.replace("../", "").replace("..\\", "")
-    path = os.path.join(cf.mods_folder, "Mods", scri, path)
-    output = str(output)
-    output = output.replace("../", "").replace("..\\", "")
-    output = os.path.join(cf.mods_folder, "Mods", scri, output)
-    if path.startswith(os.path.join(cf.mods_folder, "Mods", scri)) and output.startswith(os.path.join(cf.mods_folder, "Mods", scri)): return cf.pip_class.unzipFile(path, output, look_for=look_for, export_out=export_out, either=either, check=check)
-def sendDiscordWebhookMessage(scri: str, title: str="Message from Mod Script", description: str=None, color: int=0, fields: list=[], image=f"{cf.main_host}/Images/DiscordIcon.png"):
-    if cf.main_config.get("EFlagUseDiscordWebhook") == True:
-        for i in fields: 
-            if not (isinstance(i, rcf.generated_api_instances)[scri].DiscordWebhookField): return False
-        if cf.main_config.get("EFlagDiscordWebhookURL"):
-            generated_body = {
-                "content": f"<@{cf.main_config.get('EFlagDiscordWebhookUserId')}>",
-                "embeds": [
-                    {
-                        "title": title,
-                        "description": description or "",
-                        "color": color,
-                        "fields": [i.convert() for i in fields],
-                        "author": { "name": obName0(), "icon_url": cf.main_config.get("EFlagCustomBootstrapInternetURL", f"{cf.main_host}/Images/DiscordIcon.png") },
-                        "thumbnail": { "url": image },
-                        "footer": { "text": (ts(f"Made by @EfazDev | PID: {rcf.connected_roblox_instance.pid}") if cf.main_config.get("EFlagDiscordWebhookShowPidInFooter") == True and rcf.connected_roblox_instance and rcf.connected_roblox_instance.pid else ts("Made by @EfazDev")) + (" | Custom Theme" if obName0() != "OrangeBlox" or obName1() != "🍊" else ""), "icon_url": "https://cdn.efaz.dev/cdn/png/logo.png" },
-                        "timestamp": datetime.datetime.now(tz=datetime.UTC).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-                    }
-                ],
-                "attachments": []
-            }
-            try:
-                def sen():
-                    waitForInternet()
-                    req = cf.requests.post(cf.main_config.get("EFlagDiscordWebhookURL"), data=generated_body)
-                    if req.ok: printDebugMessage("Successfully sent webhook! Event: onModScript")
-                    else: printErrorMessage(f"There was an issue sending your webhook message. Status Code: {req.status_code}")
-                if cf.pip_class.getIfConnectedToInternet() == True: sen()
-                else: cf.pip_class.startThread(func=sen, daemon=True)
-            except Exception: printDebugMessage(f"There was an issue sending your webhook message. Exception: \n{trace()}")
+    base_dir = os.path.abspath(os.path.join(cf.mods_folder, "Mods", scri))
+    clean_path = os.path.abspath(os.path.join(base_dir, str(path).replace("../", "").replace("..\\", "")))
+    clean_out = os.path.abspath(os.path.join(base_dir, str(output).replace("../", "").replace("..\\", "")))
+    if not clean_path.startswith(base_dir) or not clean_out.startswith(base_dir): return
+    return cf.pip_class.unzipFile(clean_path, clean_out, look_for=look_for, export_out=export_out, either=either, check=check)
+def sendDiscordWebhookMessage(scri: str, title: str="Message from Mod Script", description: str=None, color: int=0, fields: list=[], image=f"{cf.storage_host}/Images/DiscordIcon.png"):
+    if not (cf.main_config.get("EFlagUseDiscordWebhook") == True): return
+    api_inst = cf.rcf.generated_api_instances.get(scri)
+    if not api_inst: return False
+    field_cls = api_inst.DiscordWebhookField
+    for i in fields:
+        if not isinstance(i, field_cls): return False
+    webhook_url = cf.main_config.get("EFlagDiscordWebhookURL")
+    if webhook_url:
+        inst = cf.rcf.connected_roblox_instance
+        show_pid = cf.main_config.get("EFlagDiscordWebhookShowPidInFooter") == True and inst and inst.pid
+        footer_base = ts(f"Made by @EfazDev | PID: {inst.pid}") if show_pid else ts("Made by @EfazDev")
+        if obName0() != "OrangeBlox" or obName1() != "🍊": footer_base += " | Custom Theme"
+        generated_body = {
+            "content": f"<@{cf.main_config.get('EFlagDiscordWebhookUserId')}>",
+            "embeds": [
+                {
+                    "title": title,
+                    "description": description or "",
+                    "color": color,
+                    "fields": [i.convert() for i in fields],
+                    "author": {"name": obName0(), "icon_url": cf.main_config.get("EFlagCustomBootstrapInternetURL", f"{cf.storage_host}/Images/DiscordIcon.png")},
+                    "thumbnail": {"url": image},
+                    "footer": {"text": footer_base, "icon_url": "https://cdn.efaz.dev/cdn/png/logo.png"},
+                    "timestamp": datetime.datetime.now(tz=datetime.UTC).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+                }
+            ],
+            "attachments": []
+        }
+        try:
+            def sen():
+                waitForInternet()
+                req = cf.requests.post(webhook_url, data=generated_body)
+                if req.ok: printDebugMessage("Successfully sent webhook! Event: onModScript")
+                else: printErrorMessage(f"There was an issue sending your webhook message. Status Code: {req.status_code}")
+            if cf.pip_class.getIfConnectedToInternet() == True: sen()
+            else: cf.pip_class.startThread(func=sen, daemon=True)
+        except Exception: printDebugMessage(f"There was an issue sending your webhook message. Exception: \n{trace()}")
 def startPrepareRoblox(scri: str): 
-    if rcf.roblox_launched_affect_mod_script != True: prepareRobloxClient()
+    if cf.rcf.roblox_launched_affect_mod_script != True: prepareRobloxClient()
 def current_ver_func(scri: str): return cf.current_version
-def modScriptName(scri: str): 
-    cur_mod_manifest = generateModsManifest()
-    return cur_mod_manifest.get(scri).get("name") if cur_mod_manifest.get(scri) and cur_mod_manifest.get(scri).get("name") else None
+def _getManifestEntry(mod_id: str):
+    manifest = getattr(cf.rcf, "mods_manifest", None)
+    if not manifest or mod_id not in manifest:
+        manifest = generateModsManifest()
+        cf.rcf.mods_manifest = manifest
+    return manifest.get(mod_id)
+def modScriptName(scri: str):
+    entry = _getManifestEntry(scri)
+    return entry.get("name") if entry and entry.get("name") else None
 def modScriptId(scri: str): return scri
-def modScriptVersion(scri: str): 
-    cur_mod_manifest = generateModsManifest()
-    return cur_mod_manifest.get(scri).get("version") if cur_mod_manifest.get(scri) and cur_mod_manifest.get(scri).get("version") else None
-def getConnectedUserInfo(scri: str): return rcf.connected_user_info
-def getIfConnectedToGame(scri: str): return rcf.connected_to_game
-def getCurrentPlaceInfo(scri: str): return rcf.current_place_info
+def modScriptVersion(scri: str):
+    entry = _getManifestEntry(scri)
+    return entry.get("version") if entry and entry.get("version") else None
+def getConnectedUserInfo(scri: str): return cf.rcf.connected_user_info
+def getIfConnectedToGame(scri: str): return cf.rcf.connected_to_game
+def getCurrentPlaceInfo(scri: str): return cf.rcf.current_place_info
 def createAppLock(scri: str, name: str="ScriptLock"):
     name = os.path.basename(name)
     if name == "Configuration" or name.startswith("Configuration"): return
@@ -438,64 +427,53 @@ def createAppLock(scri: str, name: str="ScriptLock"):
     app_lock = PyKits.Lock(script_lock_key)
     if app_lock.exists(): return False
     if app_lock.acquire(timeout=0.1):
-        rcf.mod_script_locks[script_lock_key] = app_lock
+        cf.rcf.mod_script_locks[script_lock_key] = app_lock
         return True
     else: return False
-def getIfModIsEnabled(scri: str, mod_name: str): 
-    cur_mod_manifest = generateModsManifest()
-    if cur_mod_manifest.get(mod_name) and cur_mod_manifest.get(mod_name).get("enabled") == True: return True
-    return False
-def enableMod(scri: str, mod_name: str): 
-    cur_mod_manifest = generateModsManifest()
-    if not (cf.main_config.get("EFlagEnabledMods") and isinstance(cf.main_config.get("EFlagEnabledMods"), dict)): cf.main_config["EFlagEnabledMods"] = {}
-    if cur_mod_manifest.get(mod_name): cf.main_config["EFlagEnabledMods"][mod_name] = True
+def getIfModIsEnabled(scri: str, mod_name: str):
+    entry = _getManifestEntry(mod_name)
+    return bool(entry and entry.get("enabled") == True)
+def _setModEnabledState(mod_name: str, state: bool):
+    entry = _getManifestEntry(mod_name)
+    if not isinstance(cf.main_config.get("EFlagEnabledMods"), dict): cf.main_config["EFlagEnabledMods"] = {}
+    if entry:
+        cf.main_config["EFlagEnabledMods"][mod_name] = state
+        entry["enabled"] = state
     saveSettings()
-def disableMod(scri: str, mod_name: str): 
-    cur_mod_manifest = generateModsManifest()
-    if not (cf.main_config.get("EFlagEnabledMods") and isinstance(cf.main_config.get("EFlagEnabledMods"), dict)): cf.main_config["EFlagEnabledMods"] = {}
-    if cur_mod_manifest.get(mod_name): cf.main_config["EFlagEnabledMods"][mod_name] = False
-    saveSettings()
+def enableMod(scri: str, mod_name: str): _setModEnabledState(mod_name, True)
+def disableMod(scri: str, mod_name: str): _setModEnabledState(mod_name, False)
 def getCurrentRobloxPid(scri: str): 
-    return rcf.connected_roblox_instance and rcf.connected_roblox_instance.pid
+    return cf.rcf.connected_roblox_instance and cf.rcf.connected_roblox_instance.pid
 def getRbxChannel(studio: bool=False, binary_type: str="*"):
     if cf.main_config.get("EFlagRobloxSecurityCookieUsage") == True:
-        requesting_channel = cf.handler.getUserChannel(studio=cf.run_studio, debug=(cf.main_config.get("EFlagEnableDebugMode") == True), binary_type=binary_type)
+        requesting_channel = cf.rbxm.getUserChannel(studio=studio, debug=(cf.main_config.get("EFlagEnableDebugMode") == True), binary_type=binary_type)
         if requesting_channel.get("success") == True and requesting_channel.get("channel_name") != "LIVE": return requesting_channel.get("channel_name")
     if binary_type == "*":
-        r = cf.handler.getCurrentClientVersion(studio=studio)
+        r = cf.rbxm.getCurrentClientVersion(studio=studio)
         if r and r["success"] == True: return r["channel"]
         else: return "LIVE"
     else: return "LIVE"
-def getLatestRobloxVersion(scri: str, channel: str="*", binary_type: str="*"):
-    if channel == "*": channel = getRbxChannel(studio=cf.run_studio==True, binary_type=binary_type)
-    res = cf.handler.getLatestClientVersion(studio=cf.run_studio==True, channel=channel, token=createDownloadToken(cf.run_studio==True, binary_type=binary_type), binary_type=binary_type)
-    if res and res.get("attempted_channel"): res["channel"] = res["attempted_channel"]; res.pop("attempted_channel")
+def _fetchLatestVersion(is_studio: bool, channel: str="*", binary_type: str="*"):
+    if channel == "*": channel = getRbxChannel(studio=is_studio, binary_type=binary_type)
+    kwargs = {"studio": is_studio, "channel": channel, "token": createDownloadToken(is_studio, binary_type=binary_type)}
+    if binary_type != "*": kwargs["binary_type"] = binary_type
+    res = cf.rbxm.getLatestClientVersion(**kwargs)
+    if res and res.get("attempted_channel"): res["channel"] = res.pop("attempted_channel")
     return res
-def getLatestOppositeRobloxVersion(scri: str, channel: str="*"):
-    if channel == "*": channel = getRbxChannel(studio=cf.run_studio!=True)
-    res = cf.handler.getLatestClientVersion(studio=cf.run_studio!=True, channel=channel, token=createDownloadToken(cf.run_studio!=True))
-    if res and res.get("attempted_channel"): res["channel"] = res["attempted_channel"]; res.pop("attempted_channel")
-    return res
-def getLatestRobloxPlayerVersion(scri: str, channel: str="*"):
-    if channel == "*": channel = getRbxChannel(studio=False)
-    res = cf.handler.getLatestClientVersion(studio=False, channel=channel, token=createDownloadToken(False))
-    if res and res.get("attempted_channel"): res["channel"] = res["attempted_channel"]; res.pop("attempted_channel")
-    return res
-def getLatestRobloxStudioVersion(scri: str, channel: str="*"):
-    if channel == "*": channel = getRbxChannel(studio=True)
-    res = cf.handler.getLatestClientVersion(studio=True, channel=channel, token=createDownloadToken(True))
-    if res and res.get("attempted_channel"): res["channel"] = res["attempted_channel"]; res.pop("attempted_channel")
-    return res
+def getLatestRobloxVersion(scri: str, channel: str="*", binary_type: str="*"): return _fetchLatestVersion(cf.run_studio == True, channel, binary_type)
+def getLatestOppositeRobloxVersion(scri: str, channel: str="*"): return _fetchLatestVersion(cf.run_studio != True, channel)
+def getLatestRobloxPlayerVersion(scri: str, channel: str="*"): return _fetchLatestVersion(False, channel)
+def getLatestRobloxStudioVersion(scri: str, channel: str="*"): return _fetchLatestVersion(True, channel)
 def getRobloxThumbnailURLl(scri: str, studio: bool=None): return getRobloxThumbnailURL(studio)
 def restartRbx(scri: str):
-    if not rcf.connected_roblox_instance: return False
+    if not cf.rcf.connected_roblox_instance: return False
     printDebugMessage(f"Mod script \"{scri}\" has requested to restart Roblox.")
-    cf.handler.endRoblox(studio=cf.run_studio)
+    cf.rbxm.endRoblox(studio=cf.run_studio)
     cf.preserve_roblox = True
     cf.pip_class.startThread(cf.restartRoblox, True)
     return True
 def joinGame(scri: str, place_id: int, game_instance_id: str=None, launch_data: str=""):
-    if not rcf.connected_roblox_instance: return False
+    if not cf.rcf.connected_roblox_instance: return False
     if cf.run_studio == True: return False
     if cf.main_config.get("EFlagUseEfazDevAPI") == True: 
         generated_universe_id_res = cf.requests.get(f"https://api.efaz.dev/api/roblox/universeId/{place_id}", loop_429=cf.main_config.get("EFlagEnableLoop429Requests")==True)
