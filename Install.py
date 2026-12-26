@@ -1,12 +1,17 @@
 # 
 # OrangeBlox Installer 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0m
+# v2.6.0n
 # 
 
 # Modules
 import os
 import sys
+if sys.platform == "win32":
+    _obx_script_dir = os.path.normcase(os.path.abspath(os.path.dirname(__file__)))
+    _obx_raw_dir = os.path.dirname(os.path.abspath(__file__))
+    sys.path = [p for p in sys.path if os.path.normcase(os.path.abspath(p or os.getcwd())) != _obx_script_dir]
+    sys.path.append(_obx_raw_dir)
 import json
 import stat
 import time
@@ -23,8 +28,16 @@ import traceback
 import subprocess
 import re
 PyKits.BuiltinEditor()
-try: import RobloxManager as rbx
-except Exception: PyKits.pip().restartScript("Install.py", sys.argv)
+try:
+    import RobloxManager as rbx
+    os.environ.pop("OBX_RBX_IMPORT_RETRY", None)
+except Exception:
+    if os.environ.get("OBX_RBX_IMPORT_RETRY") == "1":
+        print(traceback.format_exc())
+        input("> ")
+        sys.exit(1)
+    os.environ["OBX_RBX_IMPORT_RETRY"] = "1"
+    PyKits.pip().restartScript("Install.py", sys.argv)
 
 main_os = platform.system()
 pip_class = PyKits.pip()
@@ -33,7 +46,7 @@ requests = PyKits.request()
 file_selector = PyKits.FileSelector()
 plist_class = PyKits.plist()
 rbxm = rbx.Handler()
-current_version = {"version": "2.6.0m"}
+current_version = {"version": "2.6.0n"}
 cur_path = os.path.dirname(os.path.abspath(__file__))
 installer_tmp_dir = os.path.join(tempfile.gettempdir(), "OrangeBloxInstallerStorage")
 MOD_CATEGORIES = (

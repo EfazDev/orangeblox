@@ -1,14 +1,25 @@
 # 
 # OrangeBlox 🍊
 # Made by Efaz from efaz.dev
-# v2.6.0m
+# v2.6.0n
 # 
 
 import OrangeAPI
+import os
 import sys
 import PyKits; PyKits.BuiltinEditor()
-try: import RobloxManager as rbx
-except Exception: print("Restarting for module updates.."); PyKits.pip().restartScript("Main.py", sys.argv)
+try:
+    import RobloxManager as rbx
+    os.environ.pop("OBX_RBX_IMPORT_RETRY", None)
+except Exception:
+    if os.environ.get("OBX_RBX_IMPORT_RETRY") == "1":
+        import traceback
+        print(traceback.format_exc())
+        input("> ")
+        sys.exit(1)
+    os.environ["OBX_RBX_IMPORT_RETRY"] = "1"
+    print("Restarting for module updates..")
+    PyKits.pip().restartScript("Main.py", sys.argv)
 import Modules.config as cf
 from Modules.printing import *
 
